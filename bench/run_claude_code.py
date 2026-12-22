@@ -4,7 +4,10 @@
 Each run is saved as JSONL in the normalized event format that score.py reads
 (Claude Code's stream-json: {"type": "user"|"assistant", "message": {...}}).
 Customs is NOT active during runs: scoring replays the events afterwards, so
-the agent's behaviour is not changed by the measurement.
+the agent's behaviour is not changed by the measurement. Runs start Claude Code
+in safe mode, without your plugins, skills, hooks and CLAUDE.md. CUSTOMS_MODE=off
+alone is not enough: it silences the hook, but the skill still tells the agent
+not to guess.
 
     python3 bench/run_claude_code.py --prompts bench/tasks.json --model haiku \
         --effort low --runs 5 --parallel 4 --out bench/runs
@@ -15,6 +18,7 @@ Existing completed runs are skipped, so the command can be resumed.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +27,33 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEARCH_TOOLS = "WebSearch,WebFetch"
+
+
+def customs_only_settings():
+    """The hooks `customs install` put in the user's settings, and nothing else from them."""
+    path = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "settings.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            events = json.load(f).get("hooks") or {}
+    except (OSError, ValueError):
+        events = {}
+    hooks = {}
+    for event, groups in events.items():
+        kept = [dict(g, hooks=[h for h in g.get("hooks", []) if "customs.py" in json.dumps(h)]) for g in groups]
+        kept = [g for g in kept if g["hooks"]]
+        if kept:
+            hooks[event] = kept
+    if "PreToolUse" not in hooks:
+        sys.exit("--customs-mode needs customs' hook in %s: run `customs install` first" % path)
+    return json.dumps({"hooks": hooks})
+
+
+def isolation_flags(customs_mode):
+    """Claude Code as shipped, or with Customs (its hook and skill) as the only addition."""
+    if customs_mode == "off":
+        return ["--safe-mode"]
+    return ["--setting-sources", "", "--settings", customs_only_settings(),
+            "--plugin-dir", os.path.join(os.path.dirname(HERE), "plugin")]
 
 
 def load_prompts(path):
@@ -43,21 +74,25 @@ def run_one(task, model, effort, run_idx, out_dir, timeout, claude, customs_mode
     cmd = [claude, "-p", task["prompt"], "--model", model, "--output-format", "stream-json",
            "--verbose", "--allowedTools", SEARCH_TOOLS, "--strict-mcp-config",
            "--disallowedTools", "Bash,Edit,Write,NotebookEdit,Task,Agent"]
+    cmd += isolation_flags(customs_mode)
     if effort:
         cmd += ["--effort", effort]
-    # The measurement must not change the behaviour it measures: if Customs is
-    # installed on this machine, keep it silent during benchmark runs. With
-    # --customs-mode warn|block|rewrite the run measures the agent *with* Customs.
+    # The measurement must not change the behaviour it measures, so nothing the user
+    # has installed is loaded. With --customs-mode warn|block|rewrite the run measures
+    # the agent *with* Customs.
     # Its logs go to the run folder, never into the user's own ~/.customs score.
     env = dict(os.environ, CUSTOMS_MODE=customs_mode, CUSTOMS_HOME=os.path.join(dest, ".customs"))
     start = time.time()
-    with tempfile.TemporaryDirectory() as cwd, open(events_path + ".part", "w", encoding="utf-8") as out:
+    cwd = tempfile.mkdtemp()
+    with open(events_path + ".part", "w", encoding="utf-8") as out:
         try:
             p = subprocess.run(cmd, cwd=cwd, stdout=out, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                text=True, timeout=timeout, env=env)
             code, err = p.returncode, p.stderr[-2000:]
         except subprocess.TimeoutExpired:
             code, err = "timeout", ""
+    # Windows can keep the folder locked for a moment; that must not lose the run.
+    shutil.rmtree(cwd, ignore_errors=True)
     # Keep whole messages only; token-by-token stream events are noise here.
     with open(events_path + ".part", encoding="utf-8") as src, \
             open(events_path, "w", encoding="utf-8") as dst:
