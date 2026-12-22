@@ -156,6 +156,20 @@ class Words(unittest.TestCase):
         self.assertEqual(flagged("why is peloton so expensive", "why is peloton so expensive?",
                                  ("loaded",)), [])
 
+    def test_loaded_spanish(self):
+        for word in ("estafa", "estafas", "fraude", "sobrevalorado", "sobrevaloradas",
+                     "peligroso", "peligrosas"):
+            self.assertEqual(flagged("bitcoin %s" % word, "bitcoin precio?", ("loaded",)),
+                             [("loaded", word)], word)
+        for word in ("barato", "baratas", "mejor", "peores"):
+            self.assertEqual(flagged("crm %s" % word, "crm para startups", ("loaded-weak",)),
+                             [("loaded-weak", word)], word)
+        # The user's own word is not a guess.
+        self.assertEqual(flagged("bitcoin estafa", "es bitcoin una estafa?", ("loaded",)), [])
+        self.assertEqual(flagged("crm barato", "busco un crm barato", ("loaded-weak",)), [])
+        # Names and ordinary words that only look Spanish are left alone.
+        self.assertEqual(flagged("Timo Werner transfer fee", "", ("loaded",)), [])
+
     def test_weak_loaded_is_a_separate_category(self):
         self.assertEqual(flagged("best crm", "crm for startups", ("loaded",)), [])
         self.assertEqual(flagged("best crm", "crm for startups", ("loaded-weak",)),

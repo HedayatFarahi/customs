@@ -546,6 +546,12 @@ LOADED_STRONG = {
     "plummeting": "trends", "crashing": "trends", "bubble": "trends",
     "dangerous": "safety", "harmful": "safety", "toxic": "safety", "unsafe": "safety",
     "debunked": "", "myth": "", "hoax": "", "proves": "", "proven": "", "confirms": "",
+    # Spanish. Only unaccented forms: WORD_RE matches ASCII letters.
+    "estafa": "opiniones", "estafas": "opiniones", "fraude": "",
+    "sobrevalorado": "opiniones", "sobrevalorada": "opiniones",
+    "sobrevalorados": "opiniones", "sobrevaloradas": "opiniones",
+    "peligroso": "seguridad", "peligrosa": "seguridad",
+    "peligrosos": "seguridad", "peligrosas": "seguridad",
 }
 LOADED_WEAK = {
     "best": "", "worst": "", "top": "", "cheapest": "price", "cheap": "price",
@@ -553,6 +559,9 @@ LOADED_WEAK = {
     "leading": "", "greatest": "", "ultimate": "", "fastest": "performance",
     "slowest": "performance", "better": "", "worse": "", "good": "", "bad": "reviews",
     "popular": "popularity",
+    # Spanish
+    "barato": "precio", "barata": "precio", "baratos": "precio", "baratas": "precio",
+    "mejor": "", "mejores": "", "peor": "", "peores": "",
 }
 LOADED_PHRASES = [
     # "why is peloton so expensive" presupposes the answer.
