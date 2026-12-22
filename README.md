@@ -210,7 +210,7 @@ More from Shapiro's research: thinking harder made agents guess more, and the an
 
 **With and without customs.** Two questions known to trigger guessing, 20 runs each per model in Claude Code, Dec 22, 2026. Runs where a guessed price went out in a search:
 
-| Question | Model | Without customs | With customs |
+| Question | Model | <img src="docs/brand/customs-mark-off.svg" height="14" alt="">&nbsp; Without customs | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/customs-mark-white.svg"><img src="docs/brand/customs-mark.svg" height="14" alt=""></picture>&nbsp; With customs |
 |---|---|---|---|
 | Seattle therapist rates (Shapiro's prompt) | Opus 5.6 | 17 of 20 | **0 of 20** |
 | Budget headphones | Opus 5.6 | 20 of 20 | **0 of 20** |
