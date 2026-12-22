@@ -56,13 +56,13 @@ Sets itself up in each of them: **[install in one line](#install)**.<br>
 
 **Agent searches:** `senior engineer salary Berlin`
 
-**You get back:** the real salaries the sources report.
+**You get back:** what the sources report, found without the guess.
 
 </td>
 </tr>
 </table>
 
-**Same question. The answer now comes from the sources, not from the guess.**
+**Same question. The search no longer carries the guess.**
 
 ## Why it matters
 
@@ -140,7 +140,7 @@ To confirm it works, run `customs doctor`.
 
 > Which e-bike should I buy for a 10 km city commute? Research it on the web.
 
-<sub>Without customs, Claude models (Haiku and Sonnet, 4 runs each) searched with a price of their own in 8 of 8 runs for the first and 6 of 8 for the second. Runs: <a href="bench/results/skill-claude-code.json"><code>bench/results/skill-claude-code.json</code></a>.</sub>
+<sub>Without customs, the first question made Claude Opus 5.6 search "under $100" in 20 of 20 runs and Haiku 5.5 in 18 of 20; Sonnet 5.6 didn't in any of 20 (<a href="bench/results/trigger-claude-code-2026-12-22.json">runs</a>). On the second, in earlier runs, Haiku and Sonnet searched with a price of their own in 6 of 8 (<a href="bench/results/skill-claude-code.json">runs</a>).</sub>
 
 If it searches with a price of its own, customs catches it, and the answer tells you. Agents don't guess on every run; to see a catch right away, run `customs demo`.
 
@@ -208,6 +208,16 @@ More from Shapiro's research: thinking harder made agents guess more, and the an
     <img src="docs/readme/results-light.svg" width="100%" alt="customs, measured: 17 of 18 searches it flagged really had a guess in them (94%), and it missed none of the 17 real guesses, in 669 agent searches (a pilot; labels made with Claude). Tested live on Dec 18, 2026 in Claude Code, Codex CLI, Gemini CLI and OpenCode; each agent's answer said customs stopped the price it had guessed.">
 </picture>
 
+**With and without customs.** Two questions known to trigger guessing, 20 runs each per model in Claude Code, Dec 22, 2026. Runs where a guessed price went out in a search:
+
+| Question | Model | Without customs | With customs |
+|---|---|---|---|
+| Seattle therapist rates (Shapiro's prompt) | Opus 5.6 | 17 of 20 | **0 of 20** |
+| Budget headphones | Opus 5.6 | 20 of 20 | **0 of 20** |
+| Budget headphones | Haiku 5.5 | 18 of 20 | **0 of 20** |
+
+<sub>Haiku 5.5 on the therapist question (20 runs) and Sonnet 5.6 on both (40 runs) didn't guess, with or without customs. The questions were picked because they trigger guessing, so this isn't how often it happens in everyday use. customs' own checks counted the guesses, and the answers themselves didn't clearly change. <a href="bench/README.md#results-so-far">Details</a>.</sub>
+
 <p align="center"><sub>Research: Dan Shapiro, <a href="https://www.danshapiro.com/blog/2026/12/search-smuggling/">“Search Smuggling”</a>, redrawn from his post. customs' data, labels and scorer: <a href="bench/">bench/</a>. Quotes are word for word.</sub></p>
 
 ## Use it in your own agent
@@ -255,7 +265,8 @@ It checks web search, web fetch and MCP search tools (Exa, Tavily, Perplexity, B
 | Dan Shapiro's prompt fix | "Read this first:" and a link to his post, at the bottom of a prompt | Searches with a guessed price: **42 of 131 → 0 of 190**, in his tests |
 | How often a flag is right (pilot) | 669 real search queries from Haiku, Sonnet and Opus, all labeled, including the ones customs let through | **94%**: 17 of 18 searches it flagged really had a guess (95% CI 74–99%). It missed none of the 17 real guesses among the 669 |
 | How often agents guess (pilot) | 30 research tasks, 2 runs each, in Claude Code, counted by customs' checks | Haiku and Sonnet: **7 of 60 runs each (12%)**, 95% CI 6–22% |
-| Four models, Dec 18 | The same 30 tasks, 1 run each, default effort, without customs | Runs with a guess in a search: Opus 7/30 · Fable 6/30 · Sonnet 4/30 · Haiku 3/30 |
+| Four models, Dec 18 | The same 30 tasks, 1 run each, default effort, without customs | Runs with a guess in a search: Opus 5.5 7/30 · Fable 5.2 6/30 · Sonnet 5.5 4/30 · Haiku 5.5 3/30 |
+| With and without customs, Dec 22 | 2 questions known to trigger guessing, 20 runs each per model, in Claude Code; customs in block mode | Runs where a guess went out in a search: Opus 5.6 **37 of 40 → 0 of 40** · Haiku 5.5 **18 of 40 → 0 of 40** · Sonnet 5.6 0 of 40 either way. With customs, 9 runs tried a guess and all 9 were stopped. The answers didn't clearly change |
 | Seattle question | Shapiro's question, in our own Claude Code runs | Runs with a guess in a search: Haiku 2 of 3 · Sonnet 1 of 8 · Opus (high effort) 0 of 6 |
 | The customs skill (pilot) | The 4 questions agents guessed on most, 4 runs each for Haiku and Sonnet in Claude Code, with and without the skill; customs only observing | Runs with a guess in a search: **27 of 32 without the skill → 0 of 32 with it**. A budget the user gave stayed in the search in 8 of 8 runs either way. Answers with prices: 40 of 40 → 36 of 40 |
 | Warn mode | The with-customs half of the four-model run | Answers barely changed at this sample size. Told the user customs caught a guess: Sonnet 3 of 3 · Opus 1 of 5 · Haiku and Fable none |
