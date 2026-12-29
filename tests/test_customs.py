@@ -97,6 +97,20 @@ class Detection(unittest.TestCase):
         self.assertEqual(guesses("revenue $3m", "about 3 million users"), [])
         self.assertEqual(guesses("revenue $4m", "about 3 million users"), ["$4m"])
 
+    def test_grounded_with_decimal_comma_rounding(self):
+        for amount in ("€1,8 million", "€1.8 million", "€1.234,5", "$1,234.5"):
+            context = "Revenue was €1,849,000" if "million" in amount else "Revenue was 1234.54"
+            with self.subTest(amount=amount):
+                self.assertEqual(guesses("revenue " + amount, context), [])
+                self.assertEqual(guesses("revenue " + amount, "Revenue was 2800000"), [amount])
+
+    def test_thousands_grouping_keeps_integer_precision(self):
+        for amount in ("€1,234", "€1.234"):
+            with self.subTest(amount=amount):
+                self.assertEqual(guesses("revenue " + amount, "Revenue was 1234"), [])
+                self.assertEqual(guesses("revenue " + amount, "Revenue was 1200"), [amount])
+                self.assertEqual(bf.find_numbers(amount)[0]["decimals"], 0)
+
     def test_strip_guesses(self):
         q = "used Peloton bike price around $400"
         f, _, _ = bf.analyze(q, bf.Evidence())

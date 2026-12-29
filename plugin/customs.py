@@ -291,7 +291,9 @@ def find_numbers(text):
                 noun = "salary" if word in ("earns", "earn", "earning") else ""
                 cut = pm.start() + (len(pm.group(0).split()[0]) if keep else 0)
                 span_start = min(span_start, start - len(before) + cut)
-        decimals = len(num.split(".")[1]) if "." in num and not eu_thousands else 0
+        decimal_comma = re.search(r",(\d{1,2})$", num)
+        decimals = len(decimal_comma.group(1)) if decimal_comma else (
+            len(num.split(".")[1]) if "." in num and not eu_thousands else 0)
         found.append({
             "text": text[start:end].strip(),
             "span": (span_start, end),
