@@ -89,8 +89,7 @@ class GrokHook(unittest.TestCase):
         out = self.search("best noise cancelling earbuds under $100 2026 RTINGS", sid="sub")
         self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
         after = self.search("earbuds that beat my Sony $90 pair", sid="sub")  # the user's $90, from the parent
-        self.assertNotIn("systemMessage", after)  # not caught: it only carries the updated customs note
-        self.assertNotIn("permissionDecision", after["hookSpecificOutput"])
+        self.assertIsNone(after)  # not caught, and too different to be named as the search run instead
 
     def test_number_from_a_result_stays(self):
         self.result("Soundcore Space 2: list price $130.", sid="k3")

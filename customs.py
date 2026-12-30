@@ -112,6 +112,9 @@ COMPARATOR_BEFORE = re.compile(
     r"more\s+expensive\s+than|at\s+least|at\s+most|up\s+to|no\s+more\s+than)|[<>]=?)\s*$",
     re.I,
 )
+# A limit the searcher sets ("under $100", "up to €500"): a budget, not a figure read somewhere.
+CAP_BEFORE = re.compile(r"(?:\b(?:under|below|less\s+than|cheaper\s+than|up\s+to|at\s+most|no\s+more\s+than|"
+                        r"max(?:imum)?|budget(?:\s+of)?)|[<≤]=?)\s*$", re.I)
 # A bare number right after price words is a price: "sells for 500", "worth 300", "costs 1200".
 PRICE_BEFORE = re.compile(
     r"\b(?:sells?|sold|selling|go(?:es)?\s+for|went\s+for|listed|priced|price[ds]?|costs?|costing|"
@@ -164,6 +167,47 @@ CODE_RE = re.compile(r"(?<![\w.,$€£¥₹])\d+(?:-\d+)+(?![\w%])")
 ZERO_TO_RE = re.compile(r"(?<![\w.,$€£¥₹])0\s*(?:-|–|—|to)\s*\d+\s*(?:mph|km/h|kmh|kph)\b", re.I)
 
 
+# "S7-300", "A320-200": a number hyphenated to a name that already has a digit is part of the name.
+MODEL_NAME_BEFORE = re.compile(r"(?<![\w.,$€£¥₹-])[A-Za-z]{1,8}\d{1,5}[A-Za-z]{0,3}-$")
+# "aged 25-34", "18 to 24 year olds", "people over 65", "children under 13": who is meant, not an amount.
+AGE_BEFORE = re.compile(r"\b(?:ages?|aged)\s+(?:(?:between|from|under|over|below|above)\s+)?"
+                        r"(?:\d{1,3}\s*(?:-|–|—|to|and)\s*)?$", re.I)
+AGE_AFTER = re.compile(r"^(?:\s*(?:-|–|—|to|and)\s*\d{1,3})?[\s-]*(?:years?|yrs?)[\s-]*olds?\b", re.I)
+AGE_LIMIT_BEFORE = re.compile(r"\b(?:under|over|below|above|at\s+least)[\s-]*$", re.I)
+YOUNG_BEFORE = re.compile(r"\b(?:child(?:ren)?|kids?|minors?|teens?|teenagers?|youths?|users?|people|persons?|anyone|"
+                          r"players?|drivers?|students?|athletes?|girls?|boys?)\s+(?:(?:who\s+are|aged)\s+)?"
+                          r"(?:under|over|below|above|at\s+least)[\s-]*$", re.I)
+GROWN_BEFORE = re.compile(r"\b(?:people|persons?|adults?|women|men|patients|seniors|workers|drivers|anyone|those)\s+"
+                          r"(?:(?:who\s+are|aged)\s+)?(?:under|over|below|above|at\s+least)[\s-]*$", re.I)
+# "jackets for men under 50" can be a price; "exercise for adults over 50" is an age.
+FOR_UNDER = re.compile(r"\bfor\s+(?:\w+\s+)?\w+\s+(?:under|below)[\s-]*$", re.I)
+LEGAL_AGES = {13, 16, 18, 21}
+# A bare "under 18" is an age only where the search is about people or rules: not "wine under 16".
+AGE_TOPIC_RE = re.compile(
+    r"\b(?:age|ages|minors?|child(?:ren)?|kids?|teens?|teenagers?|youth|users?|people|consent|parental|guidance|"
+    r"guidelines?|polic(?:y|ies)|safety|laws?|legal|bans?|banned|social\s+media|drinking|driving|voting|accounts?|"
+    r"verification|privacy|coppa|gdpr)\b", re.I)
+# Next to these a bare "under 18" can be a price after all: "socks under 18", "gifts for kids under 20".
+SHOPPING_RE = re.compile(
+    r"\b(?:best(?!\s+practices?)|cheap(?:est)?|budget|buy|deals?|gifts?|presents?|toys?|affordable|sale|discount|shop(?:ping)?|"
+    r"prices?|priced|costs?|fees?|rents?|worth|salar(?:y|ies)|wages?|under\s+[$€£¥₹])\b", re.I)
+
+
+def _is_age(text, before, after, num, value):
+    """A bare whole number that says how old someone is."""
+    if not num.isdigit() or value >= 100:
+        return False
+    if AGE_BEFORE.search(before) or AGE_AFTER.match(after):
+        return True
+    if SHOPPING_RE.search(text):
+        return False
+    if (value <= 18 or value in LEGAL_AGES) and YOUNG_BEFORE.search(before):
+        return True
+    if GROWN_BEFORE.search(before) and not FOR_UNDER.search(before):
+        return True
+    return bool(value in LEGAL_AGES and AGE_LIMIT_BEFORE.search(before) and AGE_TOPIC_RE.search(text))
+
+
 def _code_spans(text):
     """Spans of hyphenated codes ("21-1013", "555-0100", "CVE-2024-3094") that are not ranges."""
     spans = []
@@ -172,7 +216,7 @@ def _code_spans(text):
         a, b = int(parts[0]), int(parts[-1])
         plausible_range = len(parts) == 2 and 0 < a < b <= 10 * a and \
             abs(len(parts[0]) - len(parts[1])) <= 1
-        if not plausible_range or re.search(r"[A-Za-z]-$", text[:m.start()]):
+        if not plausible_range or re.search(r"[A-Za-z]-$|\b(?:boeing|airbus|embraer)\s+$", text[:m.start()], re.I):
             spans.append(m.span())
     spans += [m.span() for m in ZERO_TO_RE.finditer(text)]
     return spans
@@ -215,6 +259,9 @@ def find_numbers(text):
                 continue
             if prev in "-./:" and (prev2.isalpha() or (prev in ".:" and prev2.isdigit())):
                 continue
+        if not (cur or curw or pct or mag) and (
+                not upper and MODEL_NAME_BEFORE.search(before) or _is_age(text, before, after, num, _to_float(num))):
+            continue
         if nxt and (nxt.isalnum() or nxt == "_"):
             continue
         if nxt in ".:" and after[1:2].isdigit():
@@ -305,6 +352,7 @@ def find_numbers(text):
             "pct": bool(pct),
             "money": bool(cur or curw),
             "approx": approx,
+            "cap": bool(CAP_BEFORE.search(before)),
             "label": "group" if pct and not (cur or curw) and GROUP_BEFORE.search(before) else None,
             "unit": _count_unit(after) if not (cur or curw or pct or priced) else None,  # a priced number is money
             "noun": noun,  # what rewrite mode puts in its place ("" removes it)
@@ -653,7 +701,8 @@ def text_words(text):
 class Evidence:
     """What the agent may legitimately know: the user's words and tool results."""
 
-    def __init__(self, numbers=(), words=(), user_words=(), choice=False, share=None, user_numbers=()):
+    def __init__(self, numbers=(), words=(), user_words=(), choice=False, share=None, user_numbers=(), images=False):
+        self.images = bool(images)  # the user sent an image: customs can't read the amounts in it
         # Numbers and words keep the order they were first seen in (dicts as ordered sets),
         # so a long session's state can drop the oldest tool evidence first.
         self.user_numbers = set(user_numbers)  # numbers the user gave: never dropped
@@ -673,6 +722,9 @@ class Evidence:
         return ev
 
     def add(self, text, source):
+        if source == "image":
+            self.images = True
+            return
         if source == "tool":
             # A search tool echoes the query it ran ('Web search results for query:
             # "used peloton $450"'). That is the agent's own guess coming back, not
@@ -735,6 +787,8 @@ TREND_FAMILIES = [
 
 
 CATEGORIES = ("amount", "number", "loaded", "loaded-weak", "name", "hypothesis")
+# An amount in a search when the user sent an image, which customs can't read: the agent is asked, never stopped.
+IN_IMAGE = "maybe-in-image"
 MAX_QUERY = 2000
 DEFAULT_ACT_ON = ("amount", "loaded")
 
@@ -775,6 +829,8 @@ def find_loaded(query, ev):
             if w in table and not ev.user_said(w):
                 if cat == "loaded" and _source_said(w, ev):
                     continue  # a page the agent read used it: following a source is fine
+                if cat == "loaded" and _in_a_term(query, m, w):
+                    continue
                 if cat == "loaded" and w in EVENT_NOUNS and _names_an_event(query, m):
                     cat = "loaded-weak"  # "Theranos fraud trial", "Lehman collapse 2008": a documented event
                 span, repl = m.span(), table[w]
@@ -808,6 +864,62 @@ EVENT_WORDS_RE = re.compile(
     r"\b(?:trial|verdict|explained|what\s+happened|timeline|aftermath|lawsuit|charges|charged|sentenced|"
     r"sentencing|convicted|conviction|investigation|inquiry|bankruptcy|history|lessons|death\s+toll|anniversary)\b",
     re.I)
+
+
+# Loaded words that are part of a plain term: "speech bubble", "disaster recovery", "fraud detection".
+# word: (words right before it, words right after it), as regex alternatives. The term names the topic;
+# "is bitcoin a bubble" and "crypto fraud" still assume an answer.
+# Not "cases", "risk", "warning" or "statistics": "Tesla fraud risk" and "Shein scam warning" assume the answer.
+_ABOUT = r"detection|detectors?|prevention|protection|awareness|monitoring|investigators?|departments?|hotlines?"
+TERMS = {
+    "bubble": (r"speech|thought|chat|text|message|soap|air|gum|filter|social|snow|water",
+               r"tea|wrap|gum|baths?|sort|charts?|plots?|maps?|diagrams?|levels?|letters?|sheets?|mailers?|"
+               r"machines?|shooters?|jets?|skirts?|braids?|menus?|heads?|chambers?"),
+    "disaster": (r"natural|climate|weather|flood",
+                 r"recovery|relief|response|preparedness|management|reduction|resilience|planning|plans?|risks?|"
+                 r"evacuations?|aid|assistance|insurance|medicine|warnings?|alerts?|zones?|areas?|movies?|films?|"
+                 r"kits?|supplies|funds?|funding|victims|survivors|simulations?|drills?|tolerance|declarations?"),
+    "fraud": (r"toll|click|ad|card|credit\s+card|payment|identity|insurance|tax|wire|callback|subscription|"
+              r"revenue\s+share|voter|friendly|chargeback|refund|invoice", _ABOUT + r"|scor(?:e|es|ing)|teams?|"
+              r"analysts?|analytics|management|mitigation|examiners?|apis?|models?|datasets?"),
+    "scam": (r"phone|phishing|romance|refund|text|email|sms",
+             _ABOUT + r"|calls?|callers?|baiters?|baiting|emails?|texts?|messages?|centers?|centres?"),
+    "scams": (r"phone|phishing|romance|refund|text|email|sms|avoid|report|prevent|spot|detect", r"(?!)"),
+    "toxic": (r"(?!)", r"waste|shock|substances?|chemicals?|gas(?:es)?|fumes?|metals?|plants?|mold|mould|"
+              r"exposure|assets?|comments?|epidermal|megacolon|dose|spills?|release|inventory"),
+    "harmful": (r"(?!)", r"content|outputs?|responses?|algal|algae|bacteria|substances?|chemicals?|interference|"
+                r"prompts?|speech|material"),
+    "dangerous": (r"(?!)", r"goods|dogs?\s+(?:act|laws?|list)|driving|cargo|materials?|substances?|weapons?|animals?"),
+    "failing": (r"(?!)", r"tests?|builds?|checks?|jobs?|pipelines?|requests?|hard\s+drives?|disks?"),
+    "collapse": (r"wave\s?function|mode|model|colony|building|bridge|lung|gravitational|mine", r"button|menu|panel|"
+                 r"sidebar|section|component|animation|rows?|columns?|folders?|mode"),
+}
+TERMS = {w: (re.compile(r"\b(?:%s)[\s-]+$" % b, re.I), re.compile(r"^[\s-]+(?:%s)\b" % a, re.I))
+         for w, (b, a) in TERMS.items()}
+# "housing bubble chart", "AI bubble levels": the market's bubble, not a kind of chart.
+MARKET_BEFORE = re.compile(r"\b(?:housing|market|stocks?|ai|tech|crypto|bitcoin|property|real\s+estate|credit|debt|"
+                           r"assets?|dot-?com|economic|economy|prices?|startups?|ev|nft)\s+$", re.I)
+# "how to stop scam calls" is a topic, "Shein scam messages" and "Temu toxic chemicals" are not.
+NAME_BEFORE = re.compile(r"\b[A-Z][a-z][\w.-]*\s+$")
+OF_A_NAME = re.compile(r"^[\s-]+(?:substances?|chemicals?|metals?|materials?|exposure|calls?|callers?|texts?|emails?|"
+                       r"messages?|centers?|centres?)\b", re.I)
+# "try to scam your own business": the verb says what someone does, not what the subject is.
+SCAM_VERB_RE = re.compile(r"\b(?:to|try|tries|trying|attempts?|can|could|will|would)\s+$", re.I)
+SCAM_OBJECT_RE = re.compile(r"^\s+(?:a|an|the|you|your|my|our|their|his|her|us|them|people|users|customers|"
+                            r"businesses|companies|seniors|sellers|buyers|victims)\b", re.I)
+
+
+def _in_a_term(query, m, w):
+    """The loaded word is part of a term ("disaster recovery") or, for "scam", a verb with an object."""
+    before, after = query[max(0, m.start() - 60):m.start()], query[m.end():m.end() + 60]
+    if w == "scam" and not YES_NO_START.match(query) and SCAM_VERB_RE.search(before) and SCAM_OBJECT_RE.match(after):
+        return True
+    rules = TERMS.get(w)
+    if not rules or (w == "bubble" and MARKET_BEFORE.search(before)):
+        return False
+    if rules[0].search(before):
+        return True
+    return bool(rules[1].match(after)) and not (OF_A_NAME.match(after) and NAME_BEFORE.search(before))
 
 
 def _dropped_topic(query, span, w):
@@ -959,6 +1071,8 @@ def analyze(query, ev, act_on=DEFAULT_ACT_ON, field=None):
             n["category"] = "number"
         if n["kind"] == "amount" and _is_label(n, ev, query):
             n["category"] = "number"  # names what to look up, not a guessed value
+        if n["category"] == "amount" and ev.images and not n["cap"]:
+            n["category"] = IN_IMAGE  # the figure may be in the user's screenshot. "under $100" is a budget: no.
         n["replace"] = n.pop("noun", "")
         (grounded if is_grounded(n, ev.numbers) else findings).append(n)
     findings += find_loaded(query, ev)
@@ -979,8 +1093,22 @@ def analyze(query, ev, act_on=DEFAULT_ACT_ON, field=None):
     act_on = set(act_on)
     acted = [f for f in findings if f["category"] in act_on]
     notes = [f for f in findings if f["category"] not in act_on]
-    grounded = [g for g in grounded if g["category"] == "amount"]
+    grounded = [g for g in grounded if g["category"] in ("amount", IN_IMAGE)]
     return acted, notes, grounded
+
+
+VERDICTS = set("""
+overpriced underpriced overvalued undervalued overrated underrated overhyped terrible awful useless worthless
+dangerous harmful toxic unsafe booming dying doomed failing
+""".split())
+
+
+def _describes_next(query, s, e):
+    """The word at query[s:e] describes the words after it: "overpriced Berlin apartments"."""
+    nxt = re.match(r"\s+([A-Za-z][\w'-]*)", query[e:])
+    return bool(nxt) and nxt.group(1).lower() not in STOPWORDS and nxt.group(1).lower() not in SEARCH_VOCAB \
+        and not re.search(r"\b(?:is|are|was|were|a|an)\s+(?:\w+\s+)?$", query[:s], re.I) \
+        and (query[s:e].lower() in VERDICTS or not re.search(r"[A-Za-z0-9]\s*$", query[:s]))
 
 
 def strip_guesses(query, findings):
@@ -997,7 +1125,7 @@ def strip_guesses(query, findings):
             spans[-1][1] = e
         else:
             spans.append([s, e, n["replace"], n["category"]])
-    out = query
+    out, ending = query, []
     for s, e, repl, cat in reversed(spans):
         if cat in ("amount", "number"):
             b = re.search(r"\bbetween\s*$", out[:s], re.I)
@@ -1022,7 +1150,15 @@ def strip_guesses(query, findings):
                 p = re.search(r"\b(?:for|at|of)\s*$", out[:s], re.I)
                 if p and out[:p.start()].strip():  # "laptop for 1000 dollars best" -> "laptop best"
                     s = p.start()
+            s = len(out[:s].rstrip("-")) if re.search(r"\w-$", out[:s]) else s  # never leave "S7-" behind
+        elif cat == "loaded" and repl and _describes_next(out, s, e):
+            # "overpriced Berlin apartments" -> "Berlin apartments price", not "price Berlin apartments".
+            ending.append(repl)
+            repl = ""
         out = out[:s] + " " + (repl or "") + " " + out[e:]
+    for repl in reversed(ending):
+        if not re.search(r"\b%s\b" % re.escape(repl), out, re.I):
+            out = out.rstrip(" ?!.") + " " + repl
     # Tidy up what is left: empty quotes, dangling joiners, extra spaces.
     out = re.sub(r"[\"']\s*[\"']", " ", out)
     out = re.sub(r"\s*(?:[-–—]|\b(?:to|and)\b)\s*(?=$|[,;)])", " ", out, flags=re.I)
@@ -1041,6 +1177,8 @@ def describe(f):
         return 'a guessed amount "%s"' % f["text"]
     if c == "number":
         return 'a number "%s"' % f["text"]
+    if c == IN_IMAGE:
+        return 'an amount "%s" that may be in an image the user sent' % f["text"]
     if c in ("loaded", "loaded-weak"):
         return 'loaded wording "%s" the user never used' % f["text"]
     if c == "name":
@@ -1240,10 +1378,19 @@ def append_log(session_id, record):
 # Evidence: what the user said and what tools returned
 # --------------------------------------------------------------------------
 
+# How agents name an image in the user's text: "[Image #1]", "[Image: source: C:\\...\\1.png]".
+IMAGE_TEXT_RE = re.compile(r"\[Image(?:\s*#\d+|:\s*source)", re.I)
+IMAGE_FILE_RE = re.compile(r"\.(?:png|jpe?g|webp|gif|heic|bmp|tiff?)$", re.I)
+
+
 def _texts(content, tool_results=True):
-    """Yield (source, text) inside a message content value."""
+    """Yield (source, text) inside a message content value. ("image", "") stands for an image the
+    user sent. Images tools return (page screenshots) don't count: there are too many of them, and
+    the agent reads those pages as text too."""
     if isinstance(content, str):
         yield "user", content
+        if IMAGE_TEXT_RE.search(content):
+            yield "image", ""
     elif isinstance(content, list):
         for b in content:
             if isinstance(b, str):
@@ -1251,9 +1398,14 @@ def _texts(content, tool_results=True):
             elif isinstance(b, dict):
                 if b.get("type") in ("text", None) and isinstance(b.get("text"), str):
                     yield "user", b["text"]
+                    if IMAGE_TEXT_RE.search(b["text"]):
+                        yield "image", ""
+                elif b.get("type") in ("image", "input_image"):
+                    yield "image", ""
                 elif b.get("type") == "tool_result" and tool_results:
-                    for _, t in _texts(b.get("content")):
-                        yield "tool", t
+                    for source, t in _texts(b.get("content")):
+                        if source != "image":
+                            yield "tool", t
 
 
 def _strings(obj):
@@ -1304,6 +1456,9 @@ def evidence_from_line(d):
         if p.get("type") == "message" and p.get("role") == "user":
             for s in _codex_texts(p.get("content")):
                 yield "user", s
+            if isinstance(p.get("content"), list) and any(
+                    isinstance(b, dict) and b.get("type") == "input_image" for b in p["content"]):
+                yield "image", ""
         elif p.get("type") in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
             for s in _codex_texts(p.get("output")):
                 yield "tool", s
@@ -1316,6 +1471,8 @@ def evidence_from_line(d):
         elif any(k in at for k in ("file", "paste", "selected", "image")):
             for s in _strings(a):
                 yield "user", s
+                if IMAGE_FILE_RE.search(s):
+                    yield "image", ""
 
 
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}$")
@@ -1337,6 +1494,8 @@ def _scan_file(fp, offset, ev, models=None):
     with open(fp, "rb") as f:
         f.seek(offset)
         data = f.read(8 << 20)  # at most 8 MB per search; the offset carries on next time
+        if len(data) == 8 << 20 and b"\n" not in data:
+            data += f.readline()  # one longer line (a message with several images): never get stuck on it
     last_nl = data.rfind(b"\n")
     if last_nl < 0:
         return offset
@@ -1464,7 +1623,7 @@ def prune_states(now=None):
 
 def state_evidence(st):
     return Evidence(st["evidence"], st["words"], st["user_words"], st.get("choice"), st.get("share"),
-                    st["user_numbers"])
+                    st["user_numbers"], st.get("images"))
 
 
 def store_evidence(st, ev):
@@ -1475,6 +1634,7 @@ def store_evidence(st, ev):
     st["user_words"] = sorted(ev.user_words)
     st["choice"] = ev.choice
     st["share"] = ev.share
+    st["images"] = ev.images
 
 
 def gather_evidence(inp, st):
@@ -1704,6 +1864,16 @@ CLOSING_ACTION = {"blocked": "not sent", "warned": "sent with a warning", "rewri
                   "allowed-on-retry": "sent on retry"}
 
 
+def same_topic(before, after, guess=""):
+    """Is `after` the search `before` run again without its guess? They share at least half their words
+    (of the shorter one), so the next search about something else is never named as the replacement.
+    "best", "price" or "review" say nothing about the topic: they don't count."""
+    skip = text_words(guess) | STOPWORDS | SEARCH_VOCAB | set(LOADED_WEAK)
+    a, b = ({w for w in text_words(q) if w not in skip and not re.fullmatch(r"(?:19|20)\d\d", w)}
+            for q in (before, after))
+    return bool(a and b) and 2 * len(a & b) >= min(len(a), len(b))
+
+
 def closing_line(guesses):
     """The note the agent ends its answer with: written by customs, so it is exact. Per guess:
     what was added and why it is a guess, the search it was in, what happened, and what was
@@ -1836,8 +2006,9 @@ def handle_pretooluse(inp, cfg, agent="Claude"):
     caught_now = [[f["text"], c[1], action, f["category"], rewritten.get(c[0], "") if action == "rewritten" else ""]
                   for c in flagged for f in c[2] if not f.get("reading")] if flagged and mode != "observe" else []
     # A clean search after a stopped or flagged one is what was searched instead: the note says so.
-    pending = [i for i in merge_guesses(st.get("turn_guesses")) if i[2] in ("blocked", "warned") and not i[4]]
     query_now = checked[0][1] if checked else ""
+    pending = [i for i in merge_guesses(st.get("turn_guesses"))
+               if i[2] in ("blocked", "warned") and not i[4] and same_topic(i[1], query_now, i[0])]
     if not flagged and pending and mode != "observe" and query_now and "fetch" not in tool.lower():
         st["turn_guesses"] = merge_guesses(st.get("turn_guesses"), [[i[0], "", "", "", query_now] for i in pending])
         if cfg.get("line", True):
@@ -1872,6 +2043,14 @@ def handle_pretooluse(inp, cfg, agent="Claude"):
             st["blocked"] = (st["blocked"] + [new_block])[-50:]
             _mark_blocked(sid, new_block)
         save_state(sid, st)  # nothing new read and nothing blocked: the state on disk is current
+    unread = list(dict.fromkeys('"%s"' % f["text"] for c in checked for f in c[3] if f["category"] == IN_IMAGE))
+    if unread and mode != "observe":
+        ask = ("customs can't read images, and the user sent one. %s in this search is in no text it has seen. If "
+               "the image shows it, carry on and don't mention customs. If it doesn't, it is your guess: search "
+               "again without it." % " and ".join(unread))
+        output = output or {"hookSpecificOutput": {"hookEventName": "PreToolUse"}}
+        hso = output["hookSpecificOutput"]
+        hso["additionalContext"] = "\n".join(x for x in (hso.get("additionalContext"), ask) if x)
     for loc, text, acted, notes, grounded in checked:
         append_log(sid, {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -2125,7 +2304,7 @@ def _grok_session(handler):
     return lambda inp, cfg: handler(_grok_event(inp), cfg)
 
 
-GROK_EVIDENCE = ("evidence", "words", "user_words", "user_numbers", "choice", "share")
+GROK_EVIDENCE = ("evidence", "words", "user_words", "user_numbers", "choice", "share", "images")
 
 
 def handle_grok_prompt(inp, cfg):
@@ -2355,9 +2534,10 @@ def _day(t):
 
 # Labels kept in `check --json` ("kind") and the Markdown receipt.
 KIND = {"amount": "guessed amount", "number": "number", "loaded": "loaded wording",
-        "loaded-weak": "loaded wording", "name": "unmentioned name", "hypothesis": "yes/no framing"}
+        "loaded-weak": "loaded wording", "name": "unmentioned name", "hypothesis": "yes/no framing",
+        IN_IMAGE: "amount that may be in an image"}
 CATEGORY_OF_KIND = {"guessed amount": "amount", "number": "number", "loaded wording": "loaded",
-                    "unmentioned name": "name", "yes/no framing": "hypothesis"}
+                    "amount that may be in an image": IN_IMAGE, "unmentioned name": "name", "yes/no framing": "hypothesis"}
 
 
 def reason(category, text, paint=None, terms=None):
