@@ -5,17 +5,10 @@
   <img src="docs/brand/customs-banner-light.svg" width="520" alt="customs">
 </picture>
 
-**customs catches guesses in your AI agent's web searches.**<br>
-Works with any agent.
+**catches guesses in your AI agent's web searches.**<br>
+Works with any agent: coding agents, AI chats and your own.
 
-<p>
-  <a href="https://github.com/HedayatFarahi/customs/stargazers"><img src="https://img.shields.io/github/stars/HedayatFarahi/customs?style=flat-square&color=0A0A0A&label=stars" alt="GitHub stars"></a>
-  <a href="https://github.com/HedayatFarahi/customs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HedayatFarahi/customs/ci.yml?branch=main&style=flat-square&label=CI&color=0A0A0A" alt="CI"></a>
-  <a href="https://github.com/HedayatFarahi/customs/releases/latest"><img src="https://img.shields.io/github/v/release/HedayatFarahi/customs?style=flat-square&color=0A0A0A&label=release" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/dependencies-none-0A0A0A?style=flat-square" alt="No dependencies">
-  <img src="https://img.shields.io/badge/runs-locally-0A0A0A?style=flat-square" alt="Runs locally">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0A0A0A?style=flat-square" alt="License: Apache-2.0"></a>
-</p>
+<sub>CODING AGENTS &nbsp;·&nbsp; every search is checked</sub>
 
 <a href="#install"><picture>
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/readme/agents-mobile-dark.svg">
@@ -24,10 +17,28 @@ Works with any agent.
     <img src="docs/readme/agents-light.svg" width="632" alt="Claude Code, Codex, Gemini CLI, OpenCode, Grok Build">
 </picture></a>
 
-Sets itself up in each of them: **[install in one line](#install)**.<br>
-<sub>Any other agent: <a href="#use-it-in-your-own-agent">add one line of code</a>. Claude, Gemini and Grok chats: <a href="#claude-chat">the customs skill</a>.</sub>
+<sub>AI CHATS &nbsp;·&nbsp; guided by the customs skill</sub>
 
-**[How it works](#how-it-works) &nbsp;·&nbsp; [Why it matters](#why-it-matters) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Try it](#try-it) &nbsp;·&nbsp; [See it in Claude](#see-it-in-claude) &nbsp;·&nbsp; [Results](#results) &nbsp;·&nbsp; [Contributing](#contributing)**
+<a href="#claude-chat"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/chats-dark.svg">
+    <img src="docs/readme/chats-light.svg" width="405" alt="Claude, ChatGPT, Gemini, Grok">
+</picture></a>
+
+**[Install in one line](#install)** &nbsp;·&nbsp; [Add it to a chat](#claude-chat) &nbsp;·&nbsp; [Use it in your own agent](#use-it-in-your-own-agent)
+
+<p>
+  <a href="#results"><img src="https://img.shields.io/badge/pilot_benchmark-94%25_precision,_100%25_recall-1A7F37?style=for-the-badge" alt="Pilot benchmark: 94% precision, 100% recall"></a>
+</p>
+
+<p>
+  <a href="https://github.com/HedayatFarahi/customs/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HedayatFarahi/customs/ci.yml?branch=main&style=flat-square&label=CI&color=0A0A0A" alt="CI"></a>
+  <a href="https://github.com/HedayatFarahi/customs/releases/latest"><img src="https://img.shields.io/github/v/release/HedayatFarahi/customs?style=flat-square&color=0A0A0A&label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/dependencies-none-0A0A0A?style=flat-square" alt="No dependencies">
+  <img src="https://img.shields.io/badge/runs-locally-0A0A0A?style=flat-square" alt="Runs locally">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0A0A0A?style=flat-square" alt="License: Apache-2.0"></a>
+</p>
+
+**[How it works](#how-it-works) &nbsp;·&nbsp; [Why it matters](#why-it-matters) &nbsp;·&nbsp; [Try it](#try-it) &nbsp;·&nbsp; [See it work](#see-it-work) &nbsp;·&nbsp; [Results](#results) &nbsp;·&nbsp; [Contributing](#contributing)**
 
 </div>
 
@@ -97,9 +108,16 @@ Install customs by following https://github.com/HedayatFarahi/customs/blob/main/
 **3. Restart your agent.** That's it: every web search is now checked.<br>
 <sub>Using Codex? Type <code>/hooks</code> in Codex and approve customs once. Grok Build runs no hook in a folder you haven't trusted: say yes when it asks.</sub>
 
-<a name="claude-chat"></a>**Using a regular Claude chat** (claude.ai, or a chat in the Claude app)? A chat can't run customs' check, but it can use the customs skill: the same rule, as instructions Claude follows. In Claude, click **Plugins** in the sidebar, then **Add → Add marketplace**, type `HedayatFarahi/customs` and install **Customs** (in a chat it adds the skill; the hook part runs only in Claude Code). Skills need code execution on in Settings (**Code execution and file creation**, or **Create and edit files**). Or upload [customs-skill.zip](https://github.com/HedayatFarahi/customs/releases/latest/download/customs-skill.zip) under **Plugins → Add → Upload plugin**.
+<a name="claude-chat"></a>**Using a chat instead?** A chat can't run customs' check, but it can use the customs skill: the same rule, as instructions the AI follows. Get [customs-skill.zip](https://github.com/HedayatFarahi/customs/releases/latest/download/customs-skill.zip), then:
 
-<sub>In Grok, paste the install sentence above: Grok saves the skill itself. The same zip works in the Gemini app: **Customize → Skills → Create → Upload**. ChatGPT takes skill uploads too, on Business, Enterprise and Edu plans: **Plugins → Skills → Add → Upload from your computer**.</sub>
+| Chat | Add the skill |
+|---|---|
+| **Claude** | **Plugins → Add → Upload plugin**, and choose the zip. Or, without the zip: **Plugins → Add → Add marketplace**, type `HedayatFarahi/customs` and install **Customs** |
+| **ChatGPT** | **Plugins → Skills → Add → Upload from your computer** (Business, Enterprise and Edu plans) |
+| **Gemini** | **Customize → Skills → Create → Upload** |
+| **Grok** | No zip needed: paste the install sentence above, and Grok saves the skill itself |
+
+<sub>In Claude, skills need code execution on in Settings (**Code execution and file creation**, or **Create and edit files**). In a chat the plugin adds only the skill; its hook runs only in Claude Code.</sub>
 
 <sub>Unlike the hook, the skill can't stop a guessed search. In a pilot in Claude Code (4 questions, 4 runs each for Haiku and Sonnet), Claude searched with an amount nobody gave in 27 of 32 runs without the skill, and 0 of 32 with it. When the user gave a budget, it kept it in 8 of 8 runs.</sub>
 
@@ -174,7 +192,7 @@ customs mode rewrite   # the guess is taken out, and the search runs
     <img src="docs/readme/report-light.svg" width="100%" alt="customs report: 2 of 4 searches had a guess in them. Caught: best laptop under $800, and Seattle therapist fee $300 per session; each amount is one nobody gave.">
 </picture>
 
-## See it in Claude
+## See it work
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/readme/session-mobile-dark.svg">
@@ -338,6 +356,13 @@ places. Small fixes and big ones are equally welcome.
 - **Start anywhere:** [issues ready to pick up](https://github.com/HedayatFarahi/customs/contribute), or [open an issue](https://github.com/HedayatFarahi/customs/issues/new/choose) with an idea
 - **Report a mistake:** [a false alarm](https://github.com/HedayatFarahi/customs/issues/new?template=false-alarm.yml) or [a missed guess](https://github.com/HedayatFarahi/customs/issues/new?template=missed-guess.yml)
 - **Find your way around:** [CONTRIBUTING.md](CONTRIBUTING.md). customs is one Python file with no dependencies.
+
+**Thanks to everyone who has contributed:**
+
+<p>
+  <a href="https://github.com/Arrkkkk"><img src="https://avatars.githubusercontent.com/u/158837296?v=4&s=96" width="48" height="48" alt="Arrkkkk" title="Arrkkkk"></a>&nbsp;
+  <a href="https://github.com/mdabydeen"><img src="https://avatars.githubusercontent.com/u/454038?v=4&s=96" width="48" height="48" alt="mdabydeen" title="mdabydeen"></a>
+</p>
 
 If customs caught a guess for you, a ⭐ helps others find it.
 
