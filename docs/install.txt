@@ -58,7 +58,7 @@ Before each web search, read the query you are about to send.
 
 ## Keep
 
-- Numbers and words the user gave, and numbers from pages you read in this conversation. The user said "my budget is $150": search "best noise cancelling headphones under $150".
+- Numbers and words the user gave, also in an image they sent, and numbers from pages you read in this conversation. The user said "my budget is $150": search "best noise cancelling headphones under $150".
 - Years and dates, versions and model names ("python 3.12", "iPhone 16"), sizes that name a product ("65% keyboard"), "top 10".
 
 ## Examples

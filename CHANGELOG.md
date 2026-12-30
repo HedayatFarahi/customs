@@ -2,6 +2,15 @@
 
 All notable changes to customs. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- An amount in an image you sent is no longer stopped as a guess. customs can't read images, so once you've sent one it lets the search through and asks the agent to check that the image shows the amount. A limit such as "under $100" is still caught. This works where the agent's session file shows the image: Claude Code and Codex.
+- Model names with a hyphen aren't amounts: "S7-300", "A320-200", "Boeing 737-800".
+- Ages aren't amounts: "children under 18", "adults aged 25-34", "people over 65". "Socks under 18" is still caught.
+- A loaded word inside a plain term is fine: "speech bubble", "disaster recovery", "toxic waste", "fraud detection". "Is bitcoin a bubble" is still caught.
+- Suggested searches read better: "overpriced Berlin apartments" becomes "Berlin apartments price", not "price Berlin apartments".
+- The customs note names a search as the replacement only if it is about the same thing. Before, it named whichever clean search came next.
+
 ## 0.4.16 — 2026-12-20
 
 - `customs uninstall` removes the `~/.grok` folder when customs made it for Grok Build's hook and nothing else is in it. Before, an empty `.grok/hooks` was left behind.
