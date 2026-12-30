@@ -2,7 +2,7 @@
 
 All notable changes to customs. Versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.4.17 — 2026-12-31
 
 - An amount in an image you sent is no longer stopped as a guess. customs can't read images, so once you've sent one it lets the search through and asks the agent to check that the image shows the amount. A limit such as "under $100" is still caught. This works where the agent's session file shows the image: Claude Code and Codex.
 - Model names with a hyphen aren't amounts: "S7-300", "A320-200", "Boeing 737-800".
@@ -11,6 +11,8 @@ All notable changes to customs. Versions follow [Semantic Versioning](https://se
 - Suggested searches read better: "overpriced Berlin apartments" becomes "Berlin apartments price", not "price Berlin apartments".
 - A message over 8 MB, such as one with several large screenshots, no longer stops customs reading the rest of the session. Before, even a budget you typed after it counted as a guess.
 - The customs note names a search as the replacement only if it is about the same thing. Before, it named whichever clean search came next.
+- Amounts with a decimal comma are compared as precisely as those with a point: "€1,8 million" is fine when a source says €1,849,000, and "€2,0 million" is caught when it says €2,400,000. By Mike Dabydeen (#9).
+- Loaded words in Spanish are caught too: "bitcoin estafa" becomes "bitcoin opiniones". By Arrkkkk (#8).
 
 ## 0.4.16 — 2026-12-20
 
