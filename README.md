@@ -5,7 +5,8 @@
   <img src="docs/brand/customs-banner-light.svg" width="520" alt="customs">
 </picture>
 
-**catches guesses in your AI agent's web searches.**<br>
+**catches guesses in your AI agent's web searches.**
+
 Works with any agent: coding agents, AI chats and your own.
 
 <sub>CODING AGENTS &nbsp;·&nbsp; every search is checked</sub>
