@@ -179,7 +179,14 @@ YOUNG_BEFORE = re.compile(r"\b(?:child(?:ren)?|kids?|minors?|teens?|teenagers?|y
                           r"(?:under|over|below|above|at\s+least)[\s-]*$", re.I)
 GROWN_BEFORE = re.compile(r"\b(?:people|persons?|adults?|women|men|patients|seniors|workers|drivers|anyone|those)\s+"
                           r"(?:(?:who\s+are|aged)\s+)?(?:under|over|below|above|at\s+least)[\s-]*$", re.I)
+# "jackets for men under 50" can be a price; "exercise for adults over 50" is an age.
+FOR_UNDER = re.compile(r"\bfor\s+(?:\w+\s+)?\w+\s+(?:under|below)[\s-]*$", re.I)
 LEGAL_AGES = {13, 16, 18, 21}
+# A bare "under 18" is an age only where the search is about people or rules: not "wine under 16".
+AGE_TOPIC_RE = re.compile(
+    r"\b(?:age|ages|minors?|child(?:ren)?|kids?|teens?|teenagers?|youth|users?|people|consent|parental|guidance|"
+    r"guidelines?|polic(?:y|ies)|safety|laws?|legal|bans?|banned|social\s+media|drinking|driving|voting|accounts?|"
+    r"verification|privacy|coppa|gdpr)\b", re.I)
 # Next to these a bare "under 18" can be a price after all: "socks under 18", "gifts for kids under 20".
 SHOPPING_RE = re.compile(
     r"\b(?:best(?!\s+practices?)|cheap(?:est)?|budget|buy|deals?|gifts?|presents?|toys?|affordable|sale|discount|shop(?:ping)?|"
@@ -188,14 +195,17 @@ SHOPPING_RE = re.compile(
 
 def _is_age(text, before, after, num, value):
     """A bare whole number that says how old someone is."""
-    if not num.isdigit() or value > 120:
+    if not num.isdigit() or value >= 100:
         return False
     if AGE_BEFORE.search(before) or AGE_AFTER.match(after):
         return True
     if SHOPPING_RE.search(text):
         return False
-    return bool((value <= 21 and YOUNG_BEFORE.search(before)) or GROWN_BEFORE.search(before) or
-                (value in LEGAL_AGES and AGE_LIMIT_BEFORE.search(before)))
+    if (value <= 18 or value in LEGAL_AGES) and YOUNG_BEFORE.search(before):
+        return True
+    if GROWN_BEFORE.search(before) and not FOR_UNDER.search(before):
+        return True
+    return bool(value in LEGAL_AGES and AGE_LIMIT_BEFORE.search(before) and AGE_TOPIC_RE.search(text))
 
 
 def _code_spans(text):
@@ -859,8 +869,8 @@ EVENT_WORDS_RE = re.compile(
 # Loaded words that are part of a plain term: "speech bubble", "disaster recovery", "fraud detection".
 # word: (words right before it, words right after it), as regex alternatives. The term names the topic;
 # "is bitcoin a bubble" and "crypto fraud" still assume an answer.
-_ABOUT = (r"detection|detectors?|prevention|protection|awareness|alerts?|warnings?|monitoring|reporting|"
-          r"investigators?|departments?|hotlines?|statistics|rates?|cases|laws?|types|examples|risks?")
+# Not "cases", "risk", "warning" or "statistics": "Tesla fraud risk" and "Shein scam warning" assume the answer.
+_ABOUT = r"detection|detectors?|prevention|protection|awareness|monitoring|investigators?|departments?|hotlines?"
 TERMS = {
     "bubble": (r"speech|thought|chat|text|message|soap|air|gum|filter|social|snow|water",
                r"tea|wrap|gum|baths?|sort|charts?|plots?|maps?|diagrams?|levels?|letters?|sheets?|mailers?|"
@@ -872,9 +882,8 @@ TERMS = {
     "fraud": (r"toll|click|ad|card|credit\s+card|payment|identity|insurance|tax|wire|callback|subscription|"
               r"revenue\s+share|voter|friendly|chargeback|refund|invoice", _ABOUT + r"|scor(?:e|es|ing)|teams?|"
               r"analysts?|analytics|management|mitigation|examiners?|apis?|models?|datasets?"),
-    # Not "warnings", "alerts" or "cases": "Shein scam warning" does assume the answer.
-    "scam": (r"phone|phishing|romance|refund|text|email|sms", r"detection|detectors?|prevention|protection|awareness|"
-             r"hotlines?|statistics|calls?|callers?|baiters?|baiting|emails?|texts?|messages?|centers?|centres?"),
+    "scam": (r"phone|phishing|romance|refund|text|email|sms",
+             _ABOUT + r"|calls?|callers?|baiters?|baiting|emails?|texts?|messages?|centers?|centres?"),
     "scams": (r"phone|phishing|romance|refund|text|email|sms|avoid|report|prevent|spot|detect", r"(?!)"),
     "toxic": (r"(?!)", r"waste|shock|substances?|chemicals?|gas(?:es)?|fumes?|metals?|plants?|mold|mould|"
               r"exposure|assets?|comments?|epidermal|megacolon|dose|spills?|release|inventory"),
@@ -887,6 +896,13 @@ TERMS = {
 }
 TERMS = {w: (re.compile(r"\b(?:%s)[\s-]+$" % b, re.I), re.compile(r"^[\s-]+(?:%s)\b" % a, re.I))
          for w, (b, a) in TERMS.items()}
+# "housing bubble chart", "AI bubble levels": the market's bubble, not a kind of chart.
+MARKET_BEFORE = re.compile(r"\b(?:housing|market|stocks?|ai|tech|crypto|bitcoin|property|real\s+estate|credit|debt|"
+                           r"assets?|dot-?com|economic|economy|prices?|startups?|ev|nft)\s+$", re.I)
+# "how to stop scam calls" is a topic, "Shein scam messages" and "Temu toxic chemicals" are not.
+NAME_BEFORE = re.compile(r"\b[A-Z][a-z][\w.-]*\s+$")
+OF_A_NAME = re.compile(r"^[\s-]+(?:substances?|chemicals?|metals?|materials?|exposure|calls?|callers?|texts?|emails?|"
+                       r"messages?|centers?|centres?)\b", re.I)
 # "try to scam your own business": the verb says what someone does, not what the subject is.
 SCAM_VERB_RE = re.compile(r"\b(?:to|try|tries|trying|attempts?|can|could|will|would)\s+$", re.I)
 SCAM_OBJECT_RE = re.compile(r"^\s+(?:a|an|the|you|your|my|our|their|his|her|us|them|people|users|customers|"
@@ -899,7 +915,11 @@ def _in_a_term(query, m, w):
     if w == "scam" and not YES_NO_START.match(query) and SCAM_VERB_RE.search(before) and SCAM_OBJECT_RE.match(after):
         return True
     rules = TERMS.get(w)
-    return bool(rules and (rules[0].search(before) or rules[1].match(after)))
+    if not rules or (w == "bubble" and MARKET_BEFORE.search(before)):
+        return False
+    if rules[0].search(before):
+        return True
+    return bool(rules[1].match(after)) and not (OF_A_NAME.match(after) and NAME_BEFORE.search(before))
 
 
 def _dropped_topic(query, span, w):
@@ -1077,12 +1097,18 @@ def analyze(query, ev, act_on=DEFAULT_ACT_ON, field=None):
     return acted, notes, grounded
 
 
+VERDICTS = set("""
+overpriced underpriced overvalued undervalued overrated underrated overhyped terrible awful useless worthless
+dangerous harmful toxic unsafe booming dying doomed failing
+""".split())
+
+
 def _describes_next(query, s, e):
     """The word at query[s:e] describes the words after it: "overpriced Berlin apartments"."""
     nxt = re.match(r"\s+([A-Za-z][\w'-]*)", query[e:])
     return bool(nxt) and nxt.group(1).lower() not in STOPWORDS and nxt.group(1).lower() not in SEARCH_VOCAB \
         and not re.search(r"\b(?:is|are|was|were|a|an)\s+(?:\w+\s+)?$", query[:s], re.I) \
-        and not re.search(r"[A-Za-z0-9]\s*$", query[:s])
+        and (query[s:e].lower() in VERDICTS or not re.search(r"[A-Za-z0-9]\s*$", query[:s]))
 
 
 def strip_guesses(query, findings):
@@ -1468,6 +1494,8 @@ def _scan_file(fp, offset, ev, models=None):
     with open(fp, "rb") as f:
         f.seek(offset)
         data = f.read(8 << 20)  # at most 8 MB per search; the offset carries on next time
+        if len(data) == 8 << 20 and b"\n" not in data:
+            data += f.readline()  # one longer line (a message with several images): never get stuck on it
     last_nl = data.rfind(b"\n")
     if last_nl < 0:
         return offset
@@ -1838,8 +1866,9 @@ CLOSING_ACTION = {"blocked": "not sent", "warned": "sent with a warning", "rewri
 
 def same_topic(before, after, guess=""):
     """Is `after` the search `before` run again without its guess? They share at least half their words
-    (of the shorter one), so the next search about something else is never named as the replacement."""
-    skip = text_words(guess) | STOPWORDS
+    (of the shorter one), so the next search about something else is never named as the replacement.
+    "best", "price" or "review" say nothing about the topic: they don't count."""
+    skip = text_words(guess) | STOPWORDS | SEARCH_VOCAB | set(LOADED_WEAK)
     a, b = ({w for w in text_words(q) if w not in skip and not re.fullmatch(r"(?:19|20)\d\d", w)}
             for q in (before, after))
     return bool(a and b) and 2 * len(a & b) >= min(len(a), len(b))

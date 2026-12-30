@@ -9,6 +9,7 @@ All notable changes to customs. Versions follow [Semantic Versioning](https://se
 - Ages aren't amounts: "children under 18", "adults aged 25-34", "people over 65". "Socks under 18" is still caught.
 - A loaded word inside a plain term is fine: "speech bubble", "disaster recovery", "toxic waste", "fraud detection". "Is bitcoin a bubble" is still caught.
 - Suggested searches read better: "overpriced Berlin apartments" becomes "Berlin apartments price", not "price Berlin apartments".
+- A message over 8 MB, such as one with several large screenshots, no longer stops customs reading the rest of the session. Before, even a budget you typed after it counted as a guess.
 - The customs note names a search as the replacement only if it is about the same thing. Before, it named whichever clean search came next.
 
 ## 0.4.16 — 2026-12-20
