@@ -1,0 +1,185 @@
+"""GitHub Copilot CLI: the same checks behind Copilot's preToolUse / postToolUse hooks
+(~/.copilot/hooks/customs.json)."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "customs.py")
+sys.path.insert(0, ROOT)
+import customs  # noqa: E402
+
+
+class CopilotHook(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.copilot_home = os.path.join(self.home, ".copilot")
+
+    def hook(self, event, payload, mode="block"):
+        env = dict(os.environ, CUSTOMS_HOME=self.home, CUSTOMS_MODE=mode,
+                   COPILOT_HOME=self.copilot_home)
+        env.pop("NO_COLOR", None)
+        p = subprocess.run([sys.executable, SCRIPT, "hook", "copilot", event],
+                           input=json.dumps(payload).encode(), env=env, capture_output=True)
+        self.assertEqual(p.returncode, 0, p.stderr)  # never block Copilot by crashing
+        return json.loads(p.stdout) if p.stdout.strip() else None
+
+    def search(self, query, mode="block", sid="cp1", tool="web_search"):
+        return self.hook("preToolUse", {"sessionId": sid, "toolName": tool,
+                                        "toolArgs": {"query": query}}, mode)
+
+    def test_block_denies_guessed_amount_in_web_fetch_url(self):
+        out = self.hook("preToolUse", {
+            "sessionId": "cp1",
+            "toolName": "web_fetch",
+            # Copilot sends toolArgs as a JSON string.
+            "toolArgs": json.dumps({"url": "https://www.google.com/search?q=used+peloton+bike+sell+for+500"}),
+        })
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("customs stopped this search", out["permissionDecisionReason"])
+        self.assertNotIn("hookSpecificOutput", out)
+
+    def test_user_prompt_amount_is_not_denied(self):
+        self.hook("userPromptSubmitted", {"sessionId": "cp1",
+                                          "prompt": "I was offered €85,000 in Berlin. Fair?"})
+        self.assertIsNone(self.search("senior engineer salary Berlin €85,000"))
+
+    def test_warn_allows_with_additional_context(self):
+        out = self.search("best laptop under $800", mode="warn")
+        self.assertEqual(out["permissionDecision"], "allow")
+        self.assertIn("customs", out["additionalContext"])
+        self.assertNotIn("hookSpecificOutput", out)
+
+    def test_rewrite_returns_modified_args(self):
+        out = self.search("best laptop under $800", mode="rewrite")
+        self.assertEqual(out["permissionDecision"], "allow")
+        self.assertEqual(out["modifiedArgs"]["query"], "best laptop")
+        self.assertIn("customs", out["additionalContext"])
+        self.assertNotIn("hookSpecificOutput", out)
+
+    def test_post_tool_result_is_evidence(self):
+        self.hook("postToolUse", {
+            "sessionId": "cp1",
+            "toolName": "web_search",
+            "toolArgs": {"query": "used peloton prices"},
+            "toolResult": {"resultType": "success",
+                           "textResultForLlm": "Listings show the Bike at $520."},
+        })
+        self.assertIsNone(self.search("used peloton $520 listing"))
+
+    def test_pascal_case_post_tool_result_is_evidence(self):
+        self.hook("postToolUse", {
+            "session_id": "cp2",
+            "tool_name": "web_search",
+            "tool_input": {"query": "used peloton prices"},
+            "tool_result": {"result_type": "success",
+                            "text_result_for_llm": "Listings show the Bike at $520."},
+        })
+        self.assertIsNone(self.search("used peloton $520 listing", sid="cp2"))
+
+    def test_non_web_tools_are_ignored(self):
+        self.assertIsNone(self.hook("preToolUse", {
+            "sessionId": "cp1", "toolName": "bash", "toolArgs": {"command": "echo $800"},
+        }))
+
+    def test_mcp_search_tools_are_checked(self):
+        out = self.hook("preToolUse", {
+            "sessionId": "cp1", "toolName": "mcp__exa__web_search_exa",
+            "toolArgs": {"query": "best laptop under $800"},
+        })
+        self.assertEqual(out["permissionDecision"], "deny")
+
+
+class CopilotEvent(unittest.TestCase):
+    def test_normalizes_camel_case_and_snake_case(self):
+        ev = customs._copilot_event({"sessionId": "s1", "toolName": "web_search",
+                                    "toolArgs": '{"query": "x"}'})
+        self.assertEqual(ev["session_id"], "s1")
+        self.assertEqual(ev["tool_name"], "WebSearch")
+        self.assertEqual(ev["tool_input"], {"query": "x"})
+        self.assertIsNone(ev["transcript_path"])
+        ev = customs._copilot_event({"session_id": "s2", "tool_name": "web_fetch",
+                                    "tool_input": {"url": "https://example.com"}})
+        self.assertEqual(ev["session_id"], "s2")
+        self.assertEqual(ev["tool_name"], "WebFetch")
+
+    def test_copilot_hooks_use_direct_entries(self):
+        hooks = customs.copilot_hooks("/x/customs.py")
+        self.assertEqual(set(hooks), {"preToolUse", "userPromptSubmitted", "postToolUse", "sessionEnd"})
+        key = "powershell" if os.name == "nt" else "bash"
+        for event in ("preToolUse", "postToolUse"):
+            entry = hooks[event][0]
+            self.assertIn("matcher", entry)
+            self.assertIn("timeoutSec", entry)
+            self.assertIn("'hook','copilot','%s'" % event, entry[key])
+        for event in ("userPromptSubmitted", "sessionEnd"):
+            self.assertNotIn("matcher", hooks[event][0])
+        self.assertNotIn("hooks", hooks["preToolUse"][0])
+
+
+class CopilotInstall(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.copilot_home = os.path.join(self.home, ".copilot")
+        fake = os.path.join(self.home, "bin")
+        os.makedirs(fake)
+        exe = os.path.join(fake, "copilot.cmd" if os.name == "nt" else "copilot")
+        with open(exe, "w") as f:
+            f.write("@exit /b 0\r\n" if os.name == "nt" else "#!/bin/sh\nexit 0\n")
+        os.chmod(exe, 0o755)
+        self.env = dict(os.environ, HOME=self.home, USERPROFILE=self.home, PYTHONIOENCODING="utf-8",
+                        NO_COLOR="1", XDG_CONFIG_HOME=os.path.join(self.home, ".config"),
+                        CUSTOMS_HOME=os.path.join(self.home, ".customs"),
+                        COPILOT_HOME=self.copilot_home, CUSTOMS_NO_MODIFY_PATH="1")
+        for k in ("CUSTOMS_MODE", "MSYSTEM"):
+            self.env.pop(k, None)
+        self.env["PATH"] = os.pathsep.join(
+            [fake] + [d for d in self.env.get("PATH", "").split(os.pathsep)
+                      if ".customs" not in d and os.path.join(".local", "bin") not in d])
+        self.hooks = os.path.join(self.copilot_home, "hooks", "customs.json")
+
+    def run_customs(self, *args):
+        return subprocess.run([sys.executable, SCRIPT] + list(args), env=self.env,
+                              capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+
+    def test_install_writes_versioned_hook_reinstall_is_idempotent_and_uninstall_keeps_others(self):
+        os.makedirs(os.path.dirname(self.hooks))
+        theirs = {"version": 1,
+                  "hooks": {"sessionStart": [{"type": "command", "bash": "echo hello"}]}}
+        with open(self.hooks, "w", encoding="utf-8") as f:
+            json.dump(theirs, f)
+        p = self.run_customs("install")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with open(self.hooks, encoding="utf-8") as f:
+            cfg = json.load(f)
+        self.assertEqual(cfg["version"], 1)
+        self.assertTrue({"preToolUse", "userPromptSubmitted", "postToolUse", "sessionEnd"}
+                         <= set(cfg["hooks"]))
+        self.assertIn("sessionStart", cfg["hooks"])  # the other hook is still there
+        key = "powershell" if os.name == "nt" else "bash"
+        self.assertIn("'hook','copilot','preToolUse'", cfg["hooks"]["preToolUse"][0][key])
+        with open(self.hooks, "rb") as f:
+            first = f.read()
+        p = self.run_customs("install")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with open(self.hooks, "rb") as f:
+            self.assertEqual(f.read(), first)  # idempotent
+        p = self.run_customs("uninstall")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with open(self.hooks, encoding="utf-8") as f:
+            cfg = json.load(f)
+        self.assertEqual(cfg["hooks"], theirs["hooks"])
+        self.assertEqual(cfg["version"], 1)
+
+    def test_doctor_tests_the_copilot_hook(self):
+        self.run_customs("install")
+        p = self.run_customs("doctor")
+        out = p.stdout.decode("utf-8")
+        self.assertRegex(out, r"Copilot CLI\s+on, and it caught a test guess")
+
+
+if __name__ == "__main__":
+    unittest.main()
