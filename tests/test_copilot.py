@@ -1,11 +1,13 @@
 """GitHub Copilot CLI: the same checks behind Copilot's preToolUse / postToolUse hooks
 (~/.copilot/hooks/customs.json)."""
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "customs.py")
@@ -17,11 +19,12 @@ class CopilotHook(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
         self.copilot_home = os.path.join(self.home, ".copilot")
+        self.env = dict(os.environ, CUSTOMS_HOME=self.home,
+                        COPILOT_HOME=self.copilot_home)
+        self.env.pop("NO_COLOR", None)
 
     def hook(self, event, payload, mode="block"):
-        env = dict(os.environ, CUSTOMS_HOME=self.home, CUSTOMS_MODE=mode,
-                   COPILOT_HOME=self.copilot_home)
-        env.pop("NO_COLOR", None)
+        env = dict(self.env, CUSTOMS_MODE=mode)
         p = subprocess.run([sys.executable, SCRIPT, "hook", "copilot", event],
                            input=json.dumps(payload).encode(), env=env, capture_output=True)
         self.assertEqual(p.returncode, 0, p.stderr)  # never block Copilot by crashing
@@ -91,6 +94,25 @@ class CopilotHook(unittest.TestCase):
             "toolArgs": {"query": "best laptop under $800"},
         })
         self.assertEqual(out["permissionDecision"], "deny")
+
+
+class CopilotErrorLog(unittest.TestCase):
+    def test_error_log_names_the_explicit_event_and_camel_case_tool(self):
+        home = tempfile.mkdtemp()
+        payload = {"sessionId": "cp1", "toolName": "web_search",
+                   "toolArgs": {"query": "best laptop under $800"}}
+
+        def broken(inp, cfg):
+            raise RuntimeError("boom")
+
+        with mock.patch.dict(os.environ, {"CUSTOMS_HOME": home, "CUSTOMS_MODE": "block"}), \
+                mock.patch.dict(customs.COPILOT_HANDLERS, {"preToolUse": broken}), \
+                mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))):
+            self.assertEqual(customs.run_hook("copilot", "preToolUse"), 0)
+        with open(os.path.join(home, "errors.log"), encoding="utf-8") as f:
+            log = f.read()
+        self.assertIn("[preToolUse web_search]", log)
+        self.assertNotIn("[None", log)
 
 
 class CopilotEvent(unittest.TestCase):
@@ -173,6 +195,15 @@ class CopilotInstall(unittest.TestCase):
             cfg = json.load(f)
         self.assertEqual(cfg["hooks"], theirs["hooks"])
         self.assertEqual(cfg["version"], 1)
+
+    def test_install_preserves_an_existing_version(self):
+        os.makedirs(os.path.dirname(self.hooks))
+        with open(self.hooks, "w", encoding="utf-8") as f:
+            json.dump({"version": 7, "hooks": {}}, f)
+        p = self.run_customs("install")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with open(self.hooks, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["version"], 7)
 
     def test_doctor_tests_the_copilot_hook(self):
         self.run_customs("install")

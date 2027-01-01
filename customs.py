@@ -2483,7 +2483,8 @@ def run_hook(agent=None, event=None):
             import traceback
             where = ""
             if isinstance(inp, dict):  # which hook, never what was searched
-                where = " [%s %s]" % (inp.get("hook_event_name"), inp.get("tool_name") or "")
+                where = " [%s %s]" % (event or inp.get("hook_event_name"),
+                                      inp.get("tool_name") or inp.get("toolName") or "")
             frames = traceback.extract_tb(e.__traceback__)[-4:]
             with open(path("errors.log"), "a", encoding="utf-8") as f:
                 f.write("%s %s: %s%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), type(e).__name__, e, where))
@@ -3959,7 +3960,7 @@ def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False
         settings = {}
     before = _json_key(settings)
     if direct and not uninstall:
-        settings["version"] = 1
+        settings.setdefault("version", 1)
     hooks = settings.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         return "\"hooks\" in %s is not an object%s" % (_shown(sp), LEFT_ALONE)
