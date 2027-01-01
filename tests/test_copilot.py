@@ -73,6 +73,21 @@ class CopilotHook(unittest.TestCase):
         })
         self.assertIsNone(self.search("used peloton $520 listing"))
 
+    def test_non_web_tool_results_are_not_evidence(self):
+        self.hook("postToolUse", {
+            "sessionId": "cp1",
+            "toolName": "bash",
+            "toolArgs": {"command": "cat prices"},
+            "toolResult": {"resultType": "success", "textResultForLlm": "A used bike costs $520."},
+        })
+        out = self.hook("preToolUse", {
+            "sessionId": "cp1",
+            "toolName": "web_search",
+            "toolArgs": {"query": "used bike $520"},
+        })
+        self.assertIsNotNone(out)
+        self.assertEqual(out["permissionDecision"], "deny")
+
     def test_pascal_case_post_tool_result_is_evidence(self):
         self.hook("postToolUse", {
             "session_id": "cp2",

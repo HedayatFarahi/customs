@@ -2395,6 +2395,9 @@ def handle_copilot_pretooluse(inp, cfg):
 
 def handle_copilot_posttooluse(inp, cfg):
     """What the search or page returned: numbers there count as given."""
+    raw = inp.get("toolName") or inp.get("tool_name") or ""
+    if not _copilot_tool(raw):
+        return None
     inp = _copilot_event(inp)
     result = inp.get("toolResult") if isinstance(inp.get("toolResult"), dict) else inp.get("tool_result")
     text = ""
@@ -3885,8 +3888,8 @@ def copilot_hooks_path():
 def copilot_hooks(script=None):
     """Copilot runs a hook as a shell line: PowerShell on Windows, bash elsewhere.
     Timeouts are seconds. Copilot 1.0.35 ignores matchers on user-level hooks, so
-    the tool events run for every tool call and handle_copilot_pretooluse() filters
-    the non-web ones."""
+    the tool events run for every tool call and both tool handlers
+    (handle_copilot_pretooluse() and handle_copilot_posttooluse()) filter the non-web ones."""
     def one(event, timeout):
         entry = {"type": "command",
                  "powershell" if os.name == "nt" else "bash":
