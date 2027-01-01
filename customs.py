@@ -3882,15 +3882,11 @@ def copilot_hooks_path():
     return os.path.join(copilot_home(), "hooks", "customs.json")
 
 
-COPILOT_MATCHER = (
-    r"(web_search|web_fetch|WebSearch|WebFetch|"
-    r".*(search|research|fetch|perplexity|tavily|exa|brave|serp|kagi).*)"
-)
-
-
 def copilot_hooks(script=None):
     """Copilot runs a hook as a shell line: PowerShell on Windows, bash elsewhere.
-    Timeouts are seconds, and the tool events only fire for web and MCP search tools."""
+    Timeouts are seconds. Copilot 1.0.35 ignores matchers on user-level hooks, so
+    the tool events run for every tool call and handle_copilot_pretooluse() filters
+    the non-web ones."""
     def one(event, timeout):
         entry = {"type": "command",
                  "powershell" if os.name == "nt" else "bash":
@@ -3898,9 +3894,9 @@ def copilot_hooks(script=None):
                  "timeoutSec": timeout}
         return entry
     return {
-        "preToolUse": [dict(one("preToolUse", 10), matcher=COPILOT_MATCHER)],
+        "preToolUse": [one("preToolUse", 10)],
         "userPromptSubmitted": [one("userPromptSubmitted", 10)],
-        "postToolUse": [dict(one("postToolUse", 10), matcher=COPILOT_MATCHER)],
+        "postToolUse": [one("postToolUse", 10)],
         "sessionEnd": [one("sessionEnd", 5)],
     }
 

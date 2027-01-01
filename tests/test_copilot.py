@@ -134,7 +134,7 @@ class CopilotEvent(unittest.TestCase):
         key = "powershell" if os.name == "nt" else "bash"
         for event in ("preToolUse", "postToolUse"):
             entry = hooks[event][0]
-            self.assertIn("matcher", entry)
+            self.assertNotIn("matcher", entry)
             self.assertIn("timeoutSec", entry)
             self.assertIn("'hook','copilot','%s'" % event, entry[key])
         for event in ("userPromptSubmitted", "sessionEnd"):
