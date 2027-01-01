@@ -2,6 +2,10 @@
 
 All notable changes to customs. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- GitHub Copilot CLI support: `customs install` adds a user-level hook at `~/.copilot/hooks/customs.json` that checks Copilot's web searches in block, warn, rewrite and observe modes.
+
 ## 0.4.17 — 2026-12-31
 
 - An amount in an image you sent is no longer stopped as a guess. customs can't read images, so once you've sent one it lets the search through and asks the agent to check that the image shows the amount. A limit such as "under $100" is still caught. This works where the agent's session file shows the image: Claude Code and Codex.

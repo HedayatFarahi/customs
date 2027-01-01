@@ -24,6 +24,7 @@ An adapter is small: it translates your agent's hook into one of the event shape
 | Gemini CLI | `BeforeTool`, `AfterTool`, `BeforeAgent` | `handle_gemini_beforetool`, `gemini_install` |
 | OpenCode | a plugin file that sends Gemini's event names | `OPENCODE_PLUGIN`, `opencode_install` |
 | Grok Build | Claude Code's events, its own field names beside Claude's (`web_search`, `web_fetch`) | `handle_grok_pretooluse`, `grok_install` |
+| GitHub Copilot CLI | `preToolUse`, `userPromptSubmitted`, `postToolUse` | `handle_copilot_pretooluse`, `handle_copilot_posttooluse`, `handle_copilot_prompt`, `copilot_install` |
 
 To add one:
 
