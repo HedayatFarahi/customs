@@ -115,7 +115,7 @@ class Onboarding(unittest.TestCase):
         table = customs.agents_table_md()
         for a in customs.AGENTS:
             self.assertIn("| %s |" % a["name"], table)
-        self.assertEqual([a["id"] for a in customs.AGENTS if a["status"] == "hook"], ["claude-code", "codex", "gemini", "opencode", "grok"])
+        self.assertEqual([a["id"] for a in customs.AGENTS if a["status"] == "hook"], ["claude-code", "codex", "gemini", "opencode", "grok", "copilot"])
 
 
 if __name__ == "__main__":

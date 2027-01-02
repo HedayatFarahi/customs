@@ -2337,6 +2337,62 @@ GROK_HANDLERS = {
 }
 
 
+# ---- GitHub Copilot CLI: camelCase events in ~/.copilot/hooks/*.json, web tools web_search /
+# web_fetch and MCP runtime names. A PascalCase (VS Code compatible) hook sends Claude's names.
+COPILOT_TOOLS = {"web_search": "WebSearch", "web_fetch": "WebFetch", "WebSearch": "WebSearch", "WebFetch": "WebFetch"}
+# MCP names are "mcp__<provider>__<tool>": only a web provider or tool token counts, since a
+# filesystem MCP can have "search" in a tool name too, and its results are not pages anyone read.
+COPILOT_WEB_MCP = re.compile(r"(?:^|__)(?:web[_-](?:search|research|fetch)|perplexity|tavily|exa|brave|serp|kagi|google|bing)(?=$|[_-])", re.I)
+
+def _copilot_tool(tool):
+    """The name customs checks a Copilot tool by, or None for a tool it leaves alone."""
+    return COPILOT_TOOLS.get(tool) or (tool if tool and COPILOT_WEB_MCP.search(tool) else None)
+
+def _copilot_event(inp):
+    """Copilot's event in Claude's field names. Its transcript is its own format: not read."""
+    tool = inp.get("toolName") or inp.get("tool_name") or ""
+    args = inp.get("toolArgs") if inp.get("toolArgs") is not None else inp.get("tool_input")
+    try: args = json.loads(args) if isinstance(args, str) else args
+    except (TypeError, ValueError): pass
+    return dict(inp, tool_name=COPILOT_TOOLS.get(tool, tool), tool_input=args, session_id=inp.get("sessionId") or inp.get("session_id"), transcript_path=None)
+
+def handle_copilot_pretooluse(inp, cfg):
+    raw = inp.get("toolName") or inp.get("tool_name") or ""
+    name = _copilot_tool(raw)
+    if not name: return None
+    out = handle_pretooluse(dict(_copilot_event(inp), tool_name=name, tool_label=raw), cfg, agent="Copilot")
+    if not out: return None
+    h = out.get("hookSpecificOutput") or {}
+    if h.get("permissionDecision") == "deny":
+        # Copilot shows the reason to the model: the full instruction, in two sentences.
+        return {"permissionDecision": "deny", "permissionDecisionReason": short_instruction(
+            h.get("additionalContext") or h.get("permissionDecisionReason") or "")}
+    if "updatedInput" in h:
+        return {"permissionDecision": "allow", "modifiedArgs": h["updatedInput"], "additionalContext": h.get("additionalContext", "")}
+    if h.get("additionalContext"):
+        return {"permissionDecision": "allow", "additionalContext": h["additionalContext"]}
+    return None
+
+def handle_copilot_posttooluse(inp, cfg):
+    """What the search or page returned: numbers there count as given."""
+    if not _copilot_tool(inp.get("toolName") or inp.get("tool_name") or ""): return None
+    inp = _copilot_event(inp)
+    result = inp.get("toolResult") if isinstance(inp.get("toolResult"), dict) else inp.get("tool_result")
+    text = (result.get("textResultForLlm") or result.get("text_result_for_llm") or "" if isinstance(result, dict) else "")
+    if isinstance(text, str) and text:
+        st = load_state(inp.get("session_id"))
+        ev = state_evidence(st)
+        ev.add(text[:200000], "tool")
+        store_evidence(st, ev)
+        save_state(inp.get("session_id"), st)
+    return None
+
+def handle_copilot_prompt(inp, cfg):
+    return handle_userpromptsubmit(_copilot_event(inp), cfg)
+COPILOT_HANDLERS = {"preToolUse": handle_copilot_pretooluse, "userPromptSubmitted": handle_copilot_prompt,
+                    "postToolUse": handle_copilot_posttooluse, "sessionEnd": lambda inp, cfg: handle_sessionend(_copilot_event(inp), cfg)}
+
+
 HANDLERS = {
     "PreToolUse": handle_pretooluse,
     "UserPromptSubmit": handle_prompt_with_hook,
@@ -2360,8 +2416,8 @@ def _mark_codex_seen():
             pass
 
 
-def run_hook(agent=None):
-    """Entry point for every hook (agent: "codex" for Codex's). Never breaks the agent: fails open."""
+def run_hook(agent=None, event=None):
+    """Entry point for every hook (agent: "codex"; event: Copilot's). Never breaks the agent: fails open."""
     inp = None
     try:
         if agent == "codex":
@@ -2378,8 +2434,8 @@ def run_hook(agent=None):
         cfg = load_config()
         if cfg["mode"] == "off":
             return 0
-        handlers = {"codex": CODEX_HANDLERS, "grok": GROK_HANDLERS}.get(agent, HANDLERS)
-        handler = handlers.get(inp.get("hook_event_name"))
+        handlers = {"codex": CODEX_HANDLERS, "grok": GROK_HANDLERS, "copilot": COPILOT_HANDLERS}.get(agent, HANDLERS)
+        handler = handlers.get(event or inp.get("hook_event_name"))
         out = handler(inp, cfg) if handler else None
         if out:
             data = json.dumps(out).encode("utf-8")  # ASCII-escaped JSON: safe on any console
@@ -2394,13 +2450,13 @@ def run_hook(agent=None):
             import traceback
             where = ""
             if isinstance(inp, dict):  # which hook, never what was searched
-                where = " [%s %s]" % (inp.get("hook_event_name"), inp.get("tool_name") or "")
+                where = " [%s %s]" % (event or inp.get("hook_event_name"), inp.get("tool_name") or inp.get("toolName") or "")
             frames = traceback.extract_tb(e.__traceback__)[-4:]
             with open(path("errors.log"), "a", encoding="utf-8") as f:
                 f.write("%s %s: %s%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), type(e).__name__, e, where))
                 for fr in frames:
                     f.write("    %s:%s in %s\n" % (os.path.basename(fr.filename), fr.lineno, fr.name))
-        except OSError:
+        except Exception:
             pass
     return 0
 
@@ -3415,9 +3471,9 @@ def hook_config(handler):
     }
 
 
-def exec_handler(python=None, script=None, agent=None):
-    """Exec form: run Python directly, no shell. Works in Git Bash, PowerShell
-    and sh alike, and does not depend on "python3" vs "python" vs "py"."""
+def exec_handler(python=None, script=None, agent=None, event=None):
+    """Exec form: run Python directly, no shell. Works in Git Bash, PowerShell and sh alike,
+    and does not depend on "python3" vs "python" vs "py". event: Copilot's explicit event."""
     python = python or _python()
     script = script or os.path.realpath(__file__)
     if os.name == "nt":
@@ -3428,7 +3484,7 @@ def exec_handler(python=None, script=None, agent=None):
     # search and every prompt would be refused.
     # -I (isolated): the agent runs hooks in the project folder, and plain "python -c" would import
     # a json.py or runpy.py found there. -I also ignores PYTHON* variables; CUSTOMS_* still reach it.
-    argv = ["customs.py", "hook"] + ([agent] if agent else [])
+    argv = ["customs.py", "hook"] + ([agent] if agent else []) + ([event] if event else [])
     boot = "import runpy,sys; sys.argv=[%s]; runpy.run_path(%r, run_name='__main__')" % (",".join(map(repr, argv)), script)
     return {"command": python, "args": ["-I", "-c", boot]}
 
@@ -3455,15 +3511,15 @@ def _shell_quote(s):
     return shlex.quote(s)
 
 
-def shell_hook_line(script=None, agent=None):
+def shell_hook_line(script=None, agent=None, event=None):
     """The hook as one shell line. The script path is passed as an argument, never pasted into the
     Python code, so a home folder like O'Brien or one with $ in it works and runs nothing.
     The code is in double quotes and has no $, ` or \\ in it, so no shell changes it."""
-    h = exec_handler(script=script, agent=agent)
+    h = exec_handler(script=script, agent=agent, event=event)
     path_ = script or os.path.realpath(__file__)
     if os.name == "nt":
         path_ = path_.replace("\\", "/")
-    argv = ["customs.py", "hook"] + ([agent] if agent else [])
+    argv = ["customs.py", "hook"] + ([agent] if agent else []) + ([event] if event else [])
     code = ("import runpy,sys; p=sys.argv[1]; sys.argv=[%s]; runpy.run_path(p, run_name='__main__')"
             % ",".join(map(repr, argv)))
     line = '%s -I -c "%s" %s' % (_shell_quote(h["command"]), code, _shell_quote(path_))
@@ -3491,6 +3547,19 @@ def _is_ours(group):
                 return True
     return False
 
+
+def _is_our_copilot_hook(h):
+    """A flat Copilot hook entry customs wrote: its runpy boot line (or, for older installs, customs.py followed by the word hook) in bash, powershell or command."""
+    if not isinstance(h, dict): return False
+    parts = [h[k] for k in ("bash", "powershell", "command") if isinstance(h.get(k), str)]
+    args = h.get("args")
+    parts += [str(a) for a in args] if isinstance(args, list) else []
+    text = " ".join(parts)
+    if "runpy.run_path(" in text and BOOT_SIGNATURE.search(text):
+        return True
+    tokens = [t for part in parts for t in re.split(r"[\s\"']+", part) if t]
+    return any(re.split(r"[\\/]", t)[-1] in ("customs.py", "blindfold.py") and after == "hook"
+               for t, after in zip(tokens, tokens[1:]))
 
 def settings_path(project):
     if project:
@@ -3533,6 +3602,8 @@ AGENTS = (
     {"id": "grok", "name": "Grok Build", "status": "hook", "detect": "command:grok|dir:~/.grok",
      "setup": "the same install line, then trust the folder when Grok Build asks",
      "checked": "Yes, by a hook: `web_search`, `web_fetch` and MCP search tools"},
+    {"id": "copilot", "name": "GitHub Copilot CLI", "status": "hook", "detect": "command:copilot|dir:~/.copilot",
+     "setup": "the same install line, when GitHub Copilot CLI is installed", "checked": "Yes, by a hook: `web_search`, `web_fetch` and MCP search tools"},
     {"id": "claude-plugin", "name": "Claude Code plugin", "status": "plugin", "detect": "",
      "setup": "`claude plugin marketplace add HedayatFarahi/customs && claude plugin install customs@customs`",
      "checked": "Yes, the same hook"},
@@ -3607,6 +3678,12 @@ def hooks_off(agent_id, project=None):
             if names:
                 return ('"hooksConfig.disabled" in %s turns off %s' % (_shown(sp), ", ".join(map(str, names))),
                         'take them out of "hooksConfig.disabled" in %s' % _shown(sp))
+    elif agent_id == "copilot":
+        for sp in (os.path.join(copilot_home(), "settings.json"), copilot_hooks_path()):
+            data = read_json(sp, None)
+            if isinstance(data, dict) and data.get("disableAllHooks") is True:
+                return ('"disableAllHooks": true in %s turns every hook off' % _shown(sp),
+                        'remove "disableAllHooks" from %s' % _shown(sp))
     return None
 
 
@@ -3754,6 +3831,28 @@ def codex_install(uninstall=False, dry_run=False, script=None):
     return result
 
 
+def copilot_home():
+    return os.environ.get("COPILOT_HOME") or os.path.join(os.path.expanduser("~"), ".copilot")
+
+def copilot_hooks_path():
+    """customs' own hook file in Copilot CLI's user hooks folder."""
+    return os.path.join(copilot_home(), "hooks", "customs.json")
+
+def copilot_hook_line(script, event):
+    """Copilot treats a nonzero hook as a denial, including one whose Python never started."""
+    return shell_hook_line(script, agent="copilot", event=event) + "; exit 0"
+
+def copilot_hooks(script=None):
+    """Copilot runs a hook as a shell line: PowerShell on Windows, bash elsewhere. Timeouts are seconds. Copilot 1.0.35 ignores matchers on user-level hooks, so both tool handlers filter."""
+    def one(event, timeout):
+        return {"type": "command", "timeoutSec": timeout, "powershell" if os.name == "nt" else "bash": copilot_hook_line(script, event)}
+    return {"preToolUse": [one("preToolUse", 10)], "userPromptSubmitted": [one("userPromptSubmitted", 10)],
+            "postToolUse": [one("postToolUse", 10)], "sessionEnd": [one("sessionEnd", 5)]}
+
+def copilot_install(uninstall=False, dry_run=False, script=None):
+    """Add (or remove) customs' hooks in ~/.copilot/hooks/customs.json. Returns what happened, or None."""
+    return _json_hooks_install("copilot", copilot_hooks_path(), lambda: copilot_hooks(script), uninstall, dry_run, direct=True)
+
 LEFT_ALONE = "; left it alone"  # every result that means "this agent is not set up" ends with it
 
 
@@ -3778,9 +3877,10 @@ def _backup_matches(backup, settings):
     return problem is None and data is not None and _same_json(data, settings)
 
 
-def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False):
+def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False, direct=False):
     """Merge customs' hooks into an agent's JSON file under "hooks", leaving every other hook alone.
-    Returns what happened (several lines for a dry run), or None when there is nothing to do."""
+    direct: Copilot's flat {version: 1, hooks: {event: [entry, ...]}}. Returns what happened,
+    or None when there is nothing to do."""
     agent = next(a for a in AGENTS if a["id"] == agent_id)
     if not uninstall and not agent_found(agent):
         return None
@@ -3792,7 +3892,11 @@ def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False
         if uninstall:
             return None
         settings = {}
+    if direct and existed:
+        shape = _copilot_shape_problem(settings, sp)
+        if shape: return "%s %s%s" % (_shown(sp), shape, LEFT_ALONE)
     before = _json_key(settings)
+    if direct and not uninstall: settings.setdefault("version", 1)
     hooks = settings.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         return "\"hooks\" in %s is not an object%s" % (_shown(sp), LEFT_ALONE)
@@ -3803,7 +3907,8 @@ def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False
     had = False
     for event in list(hooks):
         if isinstance(hooks[event], list):
-            keep = [g for g in hooks[event] if not (isinstance(g, dict) and _is_ours(g))]
+            keep = [h for h in hooks[event] if not (isinstance(h, dict) and
+                    (_is_our_copilot_hook(h) if direct else _is_ours(h)))]
             had = had or len(keep) != len(hooks[event])
             hooks[event] = keep
             if not keep:
@@ -3818,7 +3923,9 @@ def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False
         return "%s %s%s" % (_shown(sp), problem, LEFT_ALONE)
     backup = sp + ".customs-backup"
     make_backup = existed and not uninstall and not had and not os.path.exists(backup)
-    drop_file = uninstall and not settings and not os.path.exists(backup)
+    # A direct file's version is all uninstall leaves: customs made it if there is no backup.
+    drop_file = uninstall and not os.path.exists(backup) and (
+        not settings or (direct and set(settings) <= {"version"}))
     drop_backup = uninstall and os.path.exists(backup) and _backup_matches(backup, settings)
     if dry_run:
         lines = ["%s  would be %s" % (_shown(sp), "deleted (customs made it)" if drop_file else
@@ -3835,6 +3942,7 @@ def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False
         if drop_file:
             _rm(sp)  # customs made this file and it is empty now: leave nothing behind
             _rmdir(os.path.dirname(sp))
+            if direct: _rmdir(os.path.dirname(os.path.dirname(sp)))  # ~/.copilot, only if empty
         else:
             write_json(sp, settings, indent=_indent_of(sp))
     except OSError as e:
@@ -4193,7 +4301,8 @@ def _agent_files():
     return (("codex", "Codex CLI", os.path.join(codex_home(), "hooks.json"), codex_install),
             ("gemini", "Gemini CLI", gemini_settings_path(), gemini_install),
             ("opencode", "OpenCode", opencode_plugin_path(), opencode_install),
-            ("grok", "Grok Build", grok_hooks_path(), grok_install))
+            ("grok", "Grok Build", grok_hooks_path(), grok_install),
+            ("copilot", "GitHub Copilot CLI", copilot_hooks_path(), copilot_install))
 
 
 def _failure_fix(result, cmd):
@@ -4216,7 +4325,7 @@ def install(project=None, uninstall=False, command=None, everything=False, dry_r
     here = project and os.path.abspath(project) == os.path.abspath(os.getcwd())
     shown = os.path.join(".", ".claude", "settings.json") if here else _shown(sp)
     brand = s.bold("[█] ") if s.color else ""
-    others = not project  # Codex, Gemini CLI, OpenCode and Grok Build are set up by the user-level install only
+    others = not project  # Codex, Gemini CLI, OpenCode, Grok Build and Copilot CLI: user-level install only
 
     def emit(lines):
         text = "\n".join(lines)
@@ -4434,7 +4543,7 @@ def install(project=None, uninstall=False, command=None, everything=False, dry_r
             rows.append(("off", "Claude Code", s.dim("not found; its hook is ready for when you install it"), None))
         later = "hook on, %s mode " % mode + s.dim("· takes effect in new sessions")
         ok_text = {"codex": "hook on, %s mode " % mode + s.dim("· approve it once in Codex: /hooks"),
-                   "gemini": later, "opencode": later, "grok": later}
+                   "gemini": later, "opencode": later, "grok": later, "copilot": later}
         for aid, name, _, _ in (_agent_files() if others else ()):
             r = results.get(aid)
             off = hooks_off(aid) if r and not _failed(r) else None
@@ -4540,6 +4649,14 @@ def _shape_problem(data, sp, events):
     return None
 
 
+def _copilot_shape_problem(data, sp):
+    """Why install can't add Copilot's flat hooks: version 1, and every event a list."""
+    if data is None: return None
+    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
+        return "\"version\" in %s is not 1" % _shown(sp)
+    hooks = data.get("hooks", {})
+    return _shape_problem(data, sp, hooks.keys() if isinstance(hooks, dict) else ())
+
 def _our_hooks(data, event):
     """customs' hook entries for one event in an agent's settings (already read)."""
     hooks = (data or {}).get("hooks") or {}
@@ -4547,7 +4664,11 @@ def _our_hooks(data, event):
     return [h for g in (groups if isinstance(groups, list) else []) if isinstance(g, dict) and _is_ours(g)
             for h in g.get("hooks", []) if isinstance(h, dict)]
 
-
+def _our_copilot_hooks(data, event):
+    """customs' flat Copilot hook entries for one event (already read)."""
+    hooks = (data or {}).get("hooks") or {}
+    groups = hooks.get(event) if isinstance(hooks, dict) else []
+    return [h for h in groups if isinstance(h, dict) and _is_our_copilot_hook(h)] if isinstance(groups, list) else []
 def _shell(line):
     """How Gemini CLI and Codex run a hook line: PowerShell on Windows, sh elsewhere."""
     if os.name == "nt":
@@ -4557,6 +4678,10 @@ def _shell(line):
     return ["sh", "-c", line]
 
 
+def _flat_hook_command(h):
+    """The command line of a flat Copilot hook on this OS, or None."""
+    keys = ("powershell", "command", "bash") if os.name == "nt" else ("bash", "command", "powershell")
+    return next((h[k] for k in keys if isinstance(h.get(k), str) and h[k]), None)
 def _hook_target(text):
     """The customs.py a hook runs, read from its command (best effort), or None."""
     m = re.search(r"""run_path\((['"])(.+?)\1""", text) or \
@@ -4673,6 +4798,15 @@ def _agent_checks():
             return [{"sp": sp, "argv": None, "err": problem, "fix": _failure_fix(problem, cli_name())}]
         return found
 
+    def copilot_shell_agent():
+        sp = copilot_hooks_path()
+        data, problem = read_settings(sp)
+        entries = _our_copilot_hooks(data, "preToolUse")
+        found = [{"sp": sp, "argv": _shell(cmd)} for cmd in map(_flat_hook_command, entries) if cmd]
+        # Copilot rejects the whole file for one bad event, even when our own entry is there.
+        problem = problem and "%s %s" % (_shown(sp), problem) or _copilot_shape_problem(data, sp)
+        if problem: return [{"sp": sp, "argv": None, "err": problem, "fix": _failure_fix(problem, cli_name())}]
+        return found
     out.append(("codex", shell_agent(os.path.join(codex_home(), "hooks.json"), "PreToolUse", codex_hooks()),
                 dict(pre, tool_name="webrun", tool_input={"search_query": [{"q": DOCTOR_QUERY}]}, turn_id="t")))
     out.append(("gemini", shell_agent(gemini_settings_path(), "BeforeTool", gemini_hooks(), comments=True),
@@ -4700,6 +4834,9 @@ def _agent_checks():
     out.append(("grok", gk, {"hook_event_name": "PreToolUse", "hookEventName": "pre_tool_use",
                              "sessionId": "customs-doctor", "tool_name": "web_search",
                              "tool_input": {"query": DOCTOR_QUERY}}))
+    out.append(("copilot", copilot_shell_agent(),
+                {"hook_event_name": "preToolUse", "sessionId": "customs-doctor", "toolName": "web_fetch",
+                 "toolArgs": {"url": "https://www.google.com/search?%s" % urlencode({"q": DOCTOR_QUERY})}}))
     return out
 
 
@@ -4938,7 +5075,7 @@ COMMAND_HELP = {
         "  --md                as the Markdown table in the README"]),
     "install": ("install [--project DIR] [--dry-run]", [
         "Sets customs up for every agent it finds: Claude Code, Codex CLI, Gemini CLI,",
-        "OpenCode and Grok Build. Running it again updates it.",
+        "OpenCode, Grok Build and GitHub Copilot CLI. Running it again updates it.",
         "",
         "  --project DIR       only this project's .claude/settings.json (Claude Code)",
         "  --dry-run           show every file it would change, and change nothing",
@@ -5180,7 +5317,7 @@ def main(argv):
         return 0
     cmd, args = argv[0], argv[1:]
     if cmd == "hook":  # an agent's hook: no option parsing here, ever
-        return run_hook(args[0] if args else None)
+        return run_hook(args[0] if args else None, args[1] if len(args) > 1 else None)
     if cmd in ("-h", "--help", "help"):
         if cmd == "help" and args and args[0] not in ("-h", "--help"):
             if args[0] not in COMMAND_HELP:

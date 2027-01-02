@@ -308,6 +308,7 @@ A pilot on Claude models, not a ranking. Labels were made with Claude; human lab
 | Gemini CLI | the same install line, when Gemini CLI is installed | Yes, by a hook: `google_web_search`, `web_fetch` and MCP search tools |
 | OpenCode | the same install line, when OpenCode is installed | Yes, by a plugin: `websearch` and `webfetch` |
 | Grok Build | the same install line, then trust the folder when Grok Build asks | Yes, by a hook: `web_search`, `web_fetch` and MCP search tools |
+| GitHub Copilot CLI | the same install line, when GitHub Copilot CLI is installed | Yes, by a hook: `web_search`, `web_fetch` and MCP search tools |
 | Claude Code plugin | `claude plugin marketplace add HedayatFarahi/customs && claude plugin install customs@customs` | Yes, the same hook |
 | Your own agent (Python) | `from customs import check` before each search | Yes, wherever your code calls it |
 | Any language (Node, shell, PowerShell) | `customs check --json "<query>" -c "<context>"` | Yes, wherever your code calls it |

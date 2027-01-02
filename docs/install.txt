@@ -17,11 +17,11 @@ app:
   saved to memory, so it holds in future chats.
 
 A short answer works best: what was set up and where, a test to try in a new chat ("What are good budget noise
-cancelling headphones?"), and that in Claude Code, Codex, Gemini CLI, OpenCode or Grok Build the same install
-sentence sets up the full check, which can stop a guessed search.
+cancelling headphones?"), and that in Claude Code, Codex, Gemini CLI, OpenCode, Grok Build or GitHub Copilot CLI
+the same install sentence sets up the full check, which can stop a guessed search.
 
-**Claude Code, Codex, Gemini CLI, OpenCode or Grok Build** on the user's computer: run the installer,
-[the steps](#claude-code-codex-gemini-cli-opencode-or-grok-build).
+**Claude Code, Codex, Gemini CLI, OpenCode, Grok Build or GitHub Copilot CLI** on the user's computer: run the
+installer, [the steps](#claude-code-codex-gemini-cli-opencode-grok-build-or-github-copilot-cli).
 
 **Another agent that loads skills:** [save the skill](#another-agent-that-loads-skills).
 
@@ -83,11 +83,11 @@ Before each web search, read the query you are about to send.
     Searched again without it: `best noise cancelling headphones`
   If there was none, leave the note out. If customs' check gave you these lines, use them, exactly. Leave the note out too if the user asked you to, in this chat or in their preferences or custom instructions.
 
-From [customs](https://github.com/HedayatFarahi/customs), which checks these searches before they go out: with a hook in Claude Code, Codex and Gemini CLI, and a plugin in OpenCode. Based on Dan Shapiro's research on search smuggling.
+From [customs](https://github.com/HedayatFarahi/customs), which checks these searches before they go out: with a hook in Claude Code, Codex, Gemini CLI, Grok Build and GitHub Copilot CLI, and a plugin in OpenCode. Based on Dan Shapiro's research on search smuggling.
 ~~~
 <!-- customs skill end -->
 
-## Claude Code, Codex, Gemini CLI, OpenCode or Grok Build
+## Claude Code, Codex, Gemini CLI, OpenCode, Grok Build or GitHub Copilot CLI
 
 On the user's computer. Claude Code counts wherever it runs: a terminal, the Claude desktop app's Code tab or
 an IDE. customs checks these agents' searches with a hook, before each one goes out. If you're a coding agent
