@@ -43,4 +43,4 @@ Before each web search, read the query you are about to send.
     Searched again without it: `best noise cancelling headphones`
   If there was none, leave the note out. If customs' check gave you these lines, use them, exactly. Leave the note out too if the user asked you to, in this chat or in their preferences or custom instructions.
 
-From [customs](https://github.com/HedayatFarahi/customs), which checks these searches before they go out: with a hook in Claude Code, Codex and Gemini CLI, and a plugin in OpenCode. Based on Dan Shapiro's research on search smuggling.
+From [customs](https://github.com/HedayatFarahi/customs), which checks these searches before they go out: with a hook in Claude Code, Codex, Gemini CLI, Grok Build and GitHub Copilot CLI, and a plugin in OpenCode. Based on Dan Shapiro's research on search smuggling.

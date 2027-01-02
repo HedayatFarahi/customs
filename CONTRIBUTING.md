@@ -13,7 +13,7 @@ A few ways to start, from easiest to hardest:
 
 ## Add your agent
 
-customs works with any agent through `customs check`, but some agents can run it automatically, before every search, through a hook or plugin. Claude Code, Codex CLI, Gemini CLI, OpenCode and Grok Build do today. If your agent has a hook that runs **before a tool call** and can stop it or change its arguments, it can join them.
+customs works with any agent through `customs check`, but some agents can run it automatically, before every search, through a hook or plugin. Claude Code, Codex CLI, Gemini CLI, OpenCode, Grok Build and GitHub Copilot CLI do today. If your agent has a hook that runs **before a tool call** and can stop it or change its arguments, it can join them.
 
 An adapter is small: it translates your agent's hook into one of the event shapes customs already understands, and back. Look at the existing ones in `customs.py`:
 

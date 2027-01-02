@@ -73,20 +73,35 @@ class CopilotHook(unittest.TestCase):
         })
         self.assertIsNone(self.search("used peloton $520 listing"))
 
-    def test_non_web_tool_results_are_not_evidence(self):
+    def test_web_mcp_tool_results_are_evidence(self):
         self.hook("postToolUse", {
-            "sessionId": "cp1",
-            "toolName": "bash",
-            "toolArgs": {"command": "cat prices"},
-            "toolResult": {"resultType": "success", "textResultForLlm": "A used bike costs $520."},
+            "sessionId": "cp-mcp",
+            "toolName": "mcp__exa__web_search_exa",
+            "toolArgs": {"query": "used peloton prices"},
+            "toolResult": {"resultType": "success",
+                           "textResultForLlm": "Listings show the Bike at $520."},
         })
-        out = self.hook("preToolUse", {
-            "sessionId": "cp1",
-            "toolName": "web_search",
-            "toolArgs": {"query": "used bike $520"},
-        })
-        self.assertIsNotNone(out)
-        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIsNone(self.search("used peloton $520 listing", sid="cp-mcp"))
+
+    def test_non_web_tool_results_are_not_evidence(self):
+        tools = (("bash", {"command": "cat prices"}),
+                 ("mcp__filesystem__search_files", {"path": ".", "pattern": "prices"}))
+        for i, (tool, args) in enumerate(tools):
+            with self.subTest(tool=tool):
+                sid = "cp-nonweb-%d" % i
+                self.hook("postToolUse", {
+                    "sessionId": sid,
+                    "toolName": tool,
+                    "toolArgs": args,
+                    "toolResult": {"resultType": "success", "textResultForLlm": "A used bike costs $520."},
+                })
+                out = self.hook("preToolUse", {
+                    "sessionId": sid,
+                    "toolName": "web_search",
+                    "toolArgs": {"query": "used bike $520"},
+                })
+                self.assertIsNotNone(out)
+                self.assertEqual(out["permissionDecision"], "deny")
 
     def test_pascal_case_post_tool_result_is_evidence(self):
         self.hook("postToolUse", {
@@ -99,9 +114,12 @@ class CopilotHook(unittest.TestCase):
         self.assertIsNone(self.search("used peloton $520 listing", sid="cp2"))
 
     def test_non_web_tools_are_ignored(self):
-        self.assertIsNone(self.hook("preToolUse", {
-            "sessionId": "cp1", "toolName": "bash", "toolArgs": {"command": "echo $800"},
-        }))
+        for i, tool in enumerate(("bash", "mcp__filesystem__search_files")):
+            with self.subTest(tool=tool):
+                self.assertIsNone(self.hook("preToolUse", {
+                    "sessionId": "cp-ignored-%d" % i, "toolName": tool,
+                    "toolArgs": {"query": "best laptop under $800"},
+                }))
 
     def test_mcp_search_tools_are_checked(self):
         out = self.hook("preToolUse", {
@@ -155,6 +173,19 @@ class CopilotEvent(unittest.TestCase):
         for event in ("userPromptSubmitted", "sessionEnd"):
             self.assertNotIn("matcher", hooks[event][0])
         self.assertNotIn("hooks", hooks["preToolUse"][0])
+
+    def test_hook_commands_exit_zero_when_customs_py_is_missing(self):
+        import shutil
+        missing = os.path.join(tempfile.mkdtemp(), "gone", "customs.py")
+        key = "powershell" if os.name == "nt" else "bash"
+        hooks = customs.copilot_hooks(missing)
+        if not shutil.which(customs._shell("")[0]):
+            self.skipTest("platform shell unavailable")
+        for event in hooks:
+            with self.subTest(event=event):
+                p = subprocess.run(customs._shell(hooks[event][0][key]), input=b"{}",
+                                   capture_output=True, timeout=30)
+                self.assertEqual(p.returncode, 0, p.stderr)
 
 
 class CopilotInstall(unittest.TestCase):
@@ -211,20 +242,74 @@ class CopilotInstall(unittest.TestCase):
         self.assertEqual(cfg["hooks"], theirs["hooks"])
         self.assertEqual(cfg["version"], 1)
 
-    def test_install_preserves_an_existing_version(self):
+    def test_install_leaves_an_unsupported_version_alone(self):
         os.makedirs(os.path.dirname(self.hooks))
         with open(self.hooks, "w", encoding="utf-8") as f:
             json.dump({"version": 7, "hooks": {}}, f)
+        with open(self.hooks, "rb") as f:
+            before = f.read()
+        p = self.run_customs("install")
+        out = (p.stdout + p.stderr).decode("utf-8")
+        self.assertEqual(p.returncode, 1, out)
+        self.assertIn("is not 1", " ".join(out.split()))
+        with open(self.hooks, "rb") as f:
+            self.assertEqual(f.read(), before)
+
+    def test_install_leaves_an_unrelated_malformed_event_alone(self):
+        os.makedirs(os.path.dirname(self.hooks))
+        with open(self.hooks, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "hooks": {"sessionStart": "not-a-list"}}, f)
+        with open(self.hooks, "rb") as f:
+            before = f.read()
+        p = self.run_customs("install")
+        out = (p.stdout + p.stderr).decode("utf-8")
+        self.assertEqual(p.returncode, 1, out)
+        self.assertIn("not a list", " ".join(out.split()))
+        with open(self.hooks, "rb") as f:
+            self.assertEqual(f.read(), before)
+
+    def test_uninstall_dry_run_and_real_remove_a_customs_created_file(self):
         p = self.run_customs("install")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        p = self.run_customs("uninstall", "--dry-run")
+        out = (p.stdout + p.stderr).decode("utf-8").replace("\\", "/")
+        self.assertEqual(p.returncode, 0, out)
+        self.assertRegex(out, r"\.copilot/hooks/customs\.json\s+would be deleted")
+        self.assertTrue(os.path.exists(self.hooks))
+        p = self.run_customs("uninstall")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(self.hooks))
+
+    def test_uninstall_preserves_a_preexisting_version_only_file(self):
+        os.makedirs(os.path.dirname(self.hooks))
+        with open(self.hooks, "w", encoding="utf-8") as f:
+            json.dump({"version": 1}, f)
+        p = self.run_customs("install")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(os.path.exists(self.hooks + ".customs-backup"))
+        p = self.run_customs("uninstall")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         with open(self.hooks, encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["version"], 7)
+            self.assertEqual(json.load(f), {"version": 1})
 
     def test_doctor_tests_the_copilot_hook(self):
         self.run_customs("install")
         p = self.run_customs("doctor")
         out = p.stdout.decode("utf-8")
         self.assertRegex(out, r"Copilot CLI\s+on, and it caught a test guess")
+
+    def test_doctor_rejects_an_unrelated_malformed_event(self):
+        self.run_customs("install")
+        with open(self.hooks, encoding="utf-8") as f:
+            cfg = json.load(f)
+        cfg["hooks"]["sessionStart"] = "not-a-list"
+        with open(self.hooks, "w", encoding="utf-8") as f:
+            json.dump(cfg, f)
+        p = self.run_customs("doctor")
+        out = (p.stdout + p.stderr).decode("utf-8")
+        self.assertEqual(p.returncode, 1, out)
+        self.assertIn("sessionStart", out)
+        self.assertIn("not a list", " ".join(out.split()))
 
 
 if __name__ == "__main__":

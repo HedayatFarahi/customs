@@ -2342,15 +2342,18 @@ GROK_HANDLERS = {
 # VS Code compatible format) sends Claude's field and tool names, so both are understood.
 COPILOT_TOOLS = {"web_search": "WebSearch", "web_fetch": "WebFetch",
                  "WebSearch": "WebSearch", "WebFetch": "WebFetch"}
-COPILOT_MCP_SEARCH = re.compile(
-    r"(?:^|[-_])(search|research|fetch|perplexity|tavily|exa|brave|serp|kagi)(?:[-_]|$)", re.I)
+# MCP names are "mcp__<provider>__<tool>". Only a web provider or tool token counts: a filesystem
+# MCP can have "search" in a tool name too, and its results are not pages anyone read.
+COPILOT_WEB_MCP = re.compile(
+    r"(?:^|__)(?:web[_-](?:search|research|fetch)|perplexity|tavily|exa|brave|serp|kagi|google|bing)"
+    r"(?=$|[_-])", re.I)
 
 
 def _copilot_tool(tool):
     """The name customs checks a Copilot tool by, or None for a tool it leaves alone."""
     if tool in COPILOT_TOOLS:
         return COPILOT_TOOLS[tool]
-    if tool and (re.match(HOOK_MATCHER, tool) or COPILOT_MCP_SEARCH.search(tool)):
+    if tool and COPILOT_WEB_MCP.search(tool):
         return tool  # an MCP tool keeps its runtime name: extract_queries reads its query keys
     return None
 
@@ -2493,7 +2496,7 @@ def run_hook(agent=None, event=None):
                 f.write("%s %s: %s%s\n" % (time.strftime("%Y-%m-%dT%H:%M:%S"), type(e).__name__, e, where))
                 for fr in frames:
                     f.write("    %s:%s in %s\n" % (os.path.basename(fr.filename), fr.lineno, fr.name))
-        except OSError:
+        except Exception:
             pass
     return 0
 
@@ -3885,6 +3888,11 @@ def copilot_hooks_path():
     return os.path.join(copilot_home(), "hooks", "customs.json")
 
 
+def copilot_hook_line(script, event):
+    """Copilot treats a nonzero hook as a denial, including one whose Python never started."""
+    return shell_hook_line(script, agent="copilot", event=event) + "; exit 0"
+
+
 def copilot_hooks(script=None):
     """Copilot runs a hook as a shell line: PowerShell on Windows, bash elsewhere.
     Timeouts are seconds. Copilot 1.0.35 ignores matchers on user-level hooks, so
@@ -3892,8 +3900,7 @@ def copilot_hooks(script=None):
     (handle_copilot_pretooluse() and handle_copilot_posttooluse()) filter the non-web ones."""
     def one(event, timeout):
         entry = {"type": "command",
-                 "powershell" if os.name == "nt" else "bash":
-                     shell_hook_line(script, agent="copilot", event=event),
+                 "powershell" if os.name == "nt" else "bash": copilot_hook_line(script, event),
                  "timeoutSec": timeout}
         return entry
     return {
@@ -3906,16 +3913,8 @@ def copilot_hooks(script=None):
 
 def copilot_install(uninstall=False, dry_run=False, script=None):
     """Add (or remove) customs' hooks in ~/.copilot/hooks/customs.json. Returns what happened, or None."""
-    sp = copilot_hooks_path()
-    result = _json_hooks_install("copilot", sp, lambda: copilot_hooks(script), uninstall, dry_run, direct=True)
-    if uninstall and not dry_run:
-        data = read_json(sp, None)
-        if result and not _failed(result) and isinstance(data, dict) and not data.get("hooks") \
-                and set(data) <= {"version"}:
-            _rm(sp)  # customs made this file: only its version is left
-            _rmdir(os.path.dirname(sp))
-            _rmdir(copilot_home())
-    return result
+    return _json_hooks_install("copilot", copilot_hooks_path(), lambda: copilot_hooks(script),
+                               uninstall, dry_run, direct=True)
 
 
 LEFT_ALONE = "; left it alone"  # every result that means "this agent is not set up" ends with it
@@ -3957,6 +3956,10 @@ def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False
         if uninstall:
             return None
         settings = {}
+    if direct and existed:
+        shape = _shape_problem(settings, sp, (), direct=True)
+        if shape:
+            return "%s %s%s" % (_shown(sp), shape, LEFT_ALONE)
     before = _json_key(settings)
     if direct and not uninstall:
         settings.setdefault("version", 1)
@@ -3989,7 +3992,9 @@ def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False
         return "%s %s%s" % (_shown(sp), problem, LEFT_ALONE)
     backup = sp + ".customs-backup"
     make_backup = existed and not uninstall and not had and not os.path.exists(backup)
-    drop_file = uninstall and not settings and not os.path.exists(backup)
+    # A direct file's version is all uninstall leaves: customs made it if there is no backup.
+    drop_file = uninstall and not os.path.exists(backup) and (
+        not settings or (direct and set(settings) <= {"version"}))
     drop_backup = uninstall and os.path.exists(backup) and _backup_matches(backup, settings)
     if dry_run:
         lines = ["%s  would be %s" % (_shown(sp), "deleted (customs made it)" if drop_file else
@@ -4006,6 +4011,8 @@ def _json_hooks_install(agent_id, sp, make_hooks, uninstall=False, dry_run=False
         if drop_file:
             _rm(sp)  # customs made this file and it is empty now: leave nothing behind
             _rmdir(os.path.dirname(sp))
+            if direct:
+                _rmdir(os.path.dirname(os.path.dirname(sp)))  # ~/.copilot, only if empty
         else:
             write_json(sp, settings, indent=_indent_of(sp))
     except OSError as e:
@@ -4700,10 +4707,19 @@ def render_home(color=False, unicode_ok=True):
 DOCTOR_QUERY = "best laptop under $800"  # a guess nobody gave: every working hook catches it
 
 
-def _shape_problem(data, sp, events):
+def _shape_problem(data, sp, events, direct=False):
     """Why install can't add hooks to settings that parse but have the wrong shape (the words install
-    uses), or None: {"hooks": []}, {"hooks": {"PreToolUse": "x"}}."""
-    hooks = (data or {}).get("hooks", {}) if isinstance(data, dict) else {}
+    uses), or None: {"hooks": []}, {"hooks": {"PreToolUse": "x"}}.
+    direct: Copilot's whole flat file must be version 1, and every event must be a list."""
+    if data is None:
+        return None
+    if direct:
+        if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
+            return "\"version\" in %s is not 1" % _shown(sp)
+        hooks = data.get("hooks", {})
+        events = hooks.keys() if isinstance(hooks, dict) else ()
+    else:
+        hooks = (data or {}).get("hooks", {}) if isinstance(data, dict) else {}
     if not isinstance(hooks, dict):
         return "\"hooks\" in %s is not an object" % _shown(sp)
     for event in events:
@@ -4858,8 +4874,14 @@ def _agent_checks():
                      for cmd in (_flat_hook_command(h) for h in entries) if cmd]
         else:
             found = [{"sp": sp, "argv": _shell(h["command"])} for h in entries if h.get("command")]
-        problem = problem and "%s %s" % (_shown(sp), problem) or (None if found else _shape_problem(data, sp, events))
-        if problem and not found:
+        if direct:
+            # Copilot rejects the whole file for one bad event, even when our own entry is there.
+            problem = problem and "%s %s" % (_shown(sp), problem) or _shape_problem(
+                data, sp, events, direct=True)
+        else:
+            problem = problem and "%s %s" % (_shown(sp), problem) or (
+                None if found else _shape_problem(data, sp, events))
+        if problem and (direct or not found):
             return [{"sp": sp, "argv": None, "err": problem, "fix": _failure_fix(problem, cli_name())}]
         return found
 
@@ -5132,7 +5154,7 @@ COMMAND_HELP = {
         "  --md                as the Markdown table in the README"]),
     "install": ("install [--project DIR] [--dry-run]", [
         "Sets customs up for every agent it finds: Claude Code, Codex CLI, Gemini CLI,",
-        "OpenCode and Grok Build. Running it again updates it.",
+        "OpenCode, Grok Build and GitHub Copilot CLI. Running it again updates it.",
         "",
         "  --project DIR       only this project's .claude/settings.json (Claude Code)",
         "  --dry-run           show every file it would change, and change nothing",
