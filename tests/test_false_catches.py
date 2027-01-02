@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,17 +50,19 @@ class Detection(unittest.TestCase):
                   ("wine under 16", ["16"]), ("share of people over 65 is 23%", ["23%"]))
 
     def test_a_loaded_word_inside_a_term_is_the_topic(self):
+        year = time.localtime().tm_year  # a past year names an event ("FTX collapse 2022"), so a fixed one goes stale
         self.clear("pomegranate logo voice assistant AI app speech bubble", "bubble tea shop Munich",
                    "Netflix Chaos Monkey Google DiRT disaster recovery testing how it works",
                    "two-way automated phone calls disaster evacuation confirm residents",
                    "disaster relief fund application Germany", "toxic waste disposal rules",
                    "fraud detection API comparison", "toll fraud prevention", "harmful content detection latency",
                    "bubble chart excel", "how to stop scam calls", "credit card fraud statistics Germany",
-                   "AI agents try to scam your own business refund abuse free trial abuse")
+                   "AI agents try to scam your own business refund abuse free trial abuse",
+                   f"AI bubble levels {year - 1}")
         self.held(("is bitcoin a bubble", ["bubble"]), ("housing market bubble", ["bubble"]),
                   ("NFT disaster", ["disaster"]), ("crypto fraud", ["fraud"]), ("is teflon toxic", ["toxic"]),
                   ("is aspartame harmful", ["harmful"]), ("Herbalife scam", ["scam"]),
-                  ("housing bubble chart 2026", ["bubble"]), ("AI bubble levels 2026", ["bubble"]),
+                  ("housing bubble chart 2026", ["bubble"]), (f"AI bubble levels {year}", ["bubble"]),
                   ("Tesla fraud risk", ["fraud"]), ("Amway fraud cases", ["fraud"]),
                   ("Shein scam messages", ["scam"]), ("Herbalife scam statistics", ["scam"]),
                   ("Temu dangerous substances", ["dangerous"]), ("Shein scam warning", ["scam"]), ("does Temu try to scam you", ["scam"]))
